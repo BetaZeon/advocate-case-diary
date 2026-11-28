@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BRD v2.0 Review — Advocate Case Management System</title>
+<style>
+  :root{
+    --ink:#1c2533; --muted:#5b6678; --line:#dfe4ec; --bg:#f6f8fb; --card:#fff;
+    --navy:#1d3557; --high:#b42318; --high-bg:#fdecea; --med:#a15c07; --med-bg:#fef4e6;
+    --low:#2f6f4f; --low-bg:#e9f5ee; --accent:#2a5ea8;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+  .wrap{max-width:980px;margin:0 auto;padding:40px 24px 80px}
+  header h1{margin:0 0 4px;font-size:28px;color:var(--navy);letter-spacing:-.01em}
+  header p{margin:0;color:var(--muted)}
+  h2{margin:44px 0 12px;font-size:20px;color:var(--navy);border-bottom:2px solid var(--line);padding-bottom:6px}
+  h3{margin:24px 0 8px;font-size:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:12px 0}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:20px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .stat b{display:block;font-size:26px;color:var(--navy);line-height:1.2}
+  .stat span{color:var(--muted);font-size:13px}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:14px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:#eef2f8;color:var(--navy);font-weight:600}
+  tr:last-child td{border-bottom:none}
+  .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:2px 8px;border-radius:99px;white-space:nowrap}
+  .high{color:var(--high);background:var(--high-bg)}
+  .med{color:var(--med);background:var(--med-bg)}
+  .low{color:var(--low);background:var(--low-bg)}
+  .issue{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:8px;padding:14px 18px;margin:10px 0}
+  .issue.h{border-left-color:var(--high)} .issue.m{border-left-color:var(--med)} .issue.l{border-left-color:var(--low)}
+  .issue h4{margin:0 0 6px;font-size:15px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .issue p{margin:4px 0}
+  .ref{color:var(--muted);font-size:12px;font-weight:400}
+  .fix{color:var(--accent)}
+  .flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0}
+  .node{background:#eef2f8;border:1px solid #c9d3e3;border-radius:6px;padding:4px 10px;font-size:13px;font-weight:600;color:var(--navy)}
+  .arrow{color:var(--muted)}
+  ul,ol{margin:6px 0;padding-left:22px}
+  code{background:#eef2f8;padding:1px 5px;border-radius:4px;font-size:13px}
+  footer{margin-top:50px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>BRD v2.0 Review: Advocate Case Management System</h1>
+  <p>Review of <code>Advocate_Case_Management_System_BRD_v2.pdf</code> (14 pages) · prepared 29 Nov 2026</p>
+</header>
+
+<h2>1. Summary</h2>
+<div class="card">
+  <p>The BRD describes a <b>single-advocate</b> case diary for cases assigned by insurance companies, available as an Android app and a web portal sharing one backend. Its core value is <b>four tracking queues</b>: Vakalatnama Pending, Jawabdawa To Be Sent, Jawabdawa Pending, and Registration Pending. Around those sit case-wise document folders (with camera scanning), a dashboard, in-app notifications, search, reports and an audit trail.</p>
+  <p><b>Verdict:</b> scope is well bounded and the queue-based workflows are clear enough to design screens from. Before development starts, the <b>status model needs to be fixed</b>. The Jawabdawa statuses contradict each other, the lifecycle statuses have no defined transitions, and registration conflicts with the default "pending" rules. The BRD also <b>lacks any reminders or ageing</b>, even though "reduce manual reminders" is a stated goal. Neither problem is large, but both affect the data model, so they are cheap to fix now and expensive later.</p>
+</div>
+<div class="stats">
+  <div class="stat"><b>16</b><span>in-scope features</span></div>
+  <div class="stat"><b>11</b><span>data entities</span></div>
+  <div class="stat"><b>15</b><span>acceptance criteria</span></div>
+  <div class="stat"><b>7</b><span>open decisions</span></div>
+  <div class="stat"><b>6</b><span>high-priority issues found</span></div>
+</div>
+
+<h2>2. What the BRD covers</h2>
+<table>
+  <tr><th style="width:30%">Area</th><th>Key content</th></tr>
+  <tr><td>Users &amp; auth (§3)</td><td>One user (the advocate) with full access. Email/mobile + password login, forgot/change password, sessions.</td></tr>
+  <tr><td>Company master (§4)</td><td>Manual entry. Companies are deactivated, not deleted, while they have cases.</td></tr>
+  <tr><td>Case (§5)</td><td>Basic, insurance/claim and additional fields. Case number is optional at first. "My Allocated Cases" list.</td></tr>
+  <tr><td>Vakalatnama (§6)</td><td>Pending Receipt → Received. Receipt date is captured automatically.</td></tr>
+  <tr><td>Jawabdawa (§7)</td><td>Two queues: <i>To Be Sent</i> (the advocate has to prepare and dispatch it) and <i>Pending</i> (waiting for the company-signed copy).</td></tr>
+  <tr><td>Documents (§8)</td><td>Per-case folder, multi-page scan to PDF, PDF/images/Office uploads, 11 categories plus custom ones, recoverable delete.</td></tr>
+  <tr><td>Registration (§9)</td><td>Send for registration → Registration Pending → Received, then either transfer to Allocated or archive as "assigned to another advocate".</td></tr>
+  <tr><td>Dashboard, notifications, search, reports (§10–13)</td><td>7 clickable count cards, in-app notifications for 9 events, global search with 7 filters, 8 reports exportable to Excel/PDF.</td></tr>
+  <tr><td>Audit &amp; rules (§14–15)</td><td>Timestamped activity history, 5 status families, 12 business rules.</td></tr>
+  <tr><td>NFR &amp; architecture (§17–18)</td><td>Qualitative NFRs. Recommends REST + relational DB + object storage. The provider is still an open decision.</td></tr>
+</table>
+
+<h2>3. Issues found</h2>
+
+<h3>High priority: resolve before design and data modelling</h3>
+
+<div class="issue h">
+  <h4><span class="tag high">High</span> Jawabdawa status model contradicts itself <span class="ref">§7.2 vs §15.2–15.3, §14</span></h4>
+  <p>§7.2 requires <b>three</b> independent statuses: Preparation, Dispatch, and Signed Receipt. §15 defines only <b>two</b>, and its Preparation status includes "Sent to Company", which merges preparation and dispatch. No user action sets <code>Prepared</code> (only "Mark as Sent to Company" exists), yet §14 logs a "Jawabdawa Preparation Date".</p>
+  <p class="fix"><b>Recommend:</b> use one field <code>jawabdawa_stage</code> = Pending Preparation → Prepared → Sent to Company → Signed Copy Received, with a timestamp for each step. Add an explicit "Mark as Prepared" action, or set Prepared automatically when a Jawabdawa document is uploaded.</p>
+</div>
+
+<div class="issue h">
+  <h4><span class="tag high">High</span> "Jawabdawa Pending" includes cases where nothing has been sent yet <span class="ref">§7.1 step 1–2, rule 3</span></h4>
+  <p>Every new case enters Jawabdawa Pending the moment it is created. That list therefore mixes "I haven't drafted it yet" with "the company hasn't returned it", and every unsent case appears in both queues. The dashboard count becomes misleading.</p>
+  <p class="fix"><b>Recommend:</b> Jawabdawa Pending = <i>Sent to Company AND signed copy not received</i>. If the client really wants the current behaviour, show the dispatch state as a column.</p>
+</div>
+
+<div class="issue h">
+  <h4><span class="tag high">High</span> Case lifecycle statuses have no defined transitions <span class="ref">§15.5</span></h4>
+  <ul>
+    <li><b>Draft</b>: no flow ever creates a draft case.</li>
+    <li><b>Allocated vs Active</b>: the difference is not defined.</li>
+    <li><b>Closed</b>: there is no "Close case" action anywhere, and §5.3 only offers Archive. Hearings are out of scope, so it is unclear how a case ever ends.</li>
+    <li>The status a new case starts in (Allocated? Draft?) is not stated.</li>
+  </ul>
+  <p class="fix"><b>Recommend:</b> reduce to <span class="flow"><span class="node">Allocated</span><span class="arrow">⇄</span><span class="node">Registration Pending</span><span class="arrow">→</span><span class="node">Closed</span><span class="arrow">/</span><span class="node">Archived</span></span>. Add a "Close Case" action with a reason (disposed, settled, withdrawn) and specify each allowed transition.</p>
+</div>
+
+<div class="issue h">
+  <h4><span class="tag high">High</span> Registration flow conflicts with the default pending rules <span class="ref">§9, Option A, rules 2–4</span></h4>
+  <p>Option A says that on transfer the system should "make Vakalatnama and Jawabdawa tracking available", which implies tracking was off while the case was in registration. Rules 2–4, however, put <i>every</i> new case into all pending queues. The BRD also never says whether a case enters registration at creation or only after it is allocated. Option B archives a case that may already have been allocated and worked on.</p>
+  <p class="fix"><b>Recommend:</b> on Add Case, ask "Needs registration?". While a case is in Registration Pending, keep it out of the Vakalatnama and Jawabdawa queues. Start those queues when the case moves to Allocated.</p>
+</div>
+
+<div class="issue h">
+  <h4><span class="tag high">High</span> No reminders or ageing, despite the stated goal <span class="ref">Goal 10, §11</span></h4>
+  <p>All 9 notification events are the advocate's <i>own actions</i>, such as "Vakalatnama Marked as Received". A single user gains little from being notified of what they just did. What actually replaces manual reminders is alerting on things that <i>haven't</i> happened.</p>
+  <p class="fix"><b>Recommend</b> (still in-app only): a "days pending" column on every queue, configurable thresholds (e.g. Vakalatnama not received in 15 days, Jawabdawa unsigned after 10 days), a daily overdue summary, and an <b>Ageing report</b>.</p>
+</div>
+
+<div class="issue h">
+  <h4><span class="tag high">High</span> Mandatory fields and duplicate rules are undefined <span class="ref">§5.2, §17.3, Open decision 7</span></h4>
+  <p>§17.3 requires validation of mandatory fields and duplicate prevention, but no field is marked mandatory and no duplicate key is defined. Both decide the database constraints.</p>
+  <p class="fix"><b>Recommend:</b> make mandatory Company, Appointment Date, Case Title, and Claimant Name. Treat <i>Company + Appointment Reference No.</i>, or <i>Company + Claim No.</i>, as a duplicate warning (soft block with override).</p>
+</div>
+
+<h3>Medium priority: clarify during design</h3>
+
+<div class="issue m">
+  <h4><span class="tag med">Medium</span> "Company Name" and "Insurance Company" are both on the case <span class="ref">§5.2 A &amp; B</span></h4>
+  <p>Are they always the same? If so, drop one. If not (for example, a TPA or law firm appoints on behalf of an insurer), the company master needs a type field.</p>
+</div>
+
+<div class="issue m">
+  <h4><span class="tag med">Medium</span> Android offline use is not addressed <span class="ref">§17, AC-12</span></h4>
+  <p>Courts and courier counters often have poor connectivity, and scanning is a mobile-first activity. The BRD requires sync but never says whether offline capture and queued upload are expected. That choice changes the architecture a lot, so decide it now.</p>
+</div>
+
+<div class="issue m">
+  <h4><span class="tag med">Medium</span> No manual courier details <span class="ref">§6, §7</span></h4>
+  <p>Courier <i>integration</i> is out of scope, but optional manual fields (courier name, AWB/docket no., dispatch/receipt date) cost little and settle "did we send it?" disputes.</p>
+</div>
+
+<div class="issue m">
+  <h4><span class="tag med">Medium</span> Documents have no versioning or draft/signed distinction <span class="ref">§8.4–8.5</span></h4>
+  <p>A Jawabdawa exists as a draft and as a company-signed copy. Add sub-types ("Jawabdawa – Draft", "Jawabdawa – Signed"), or versions, and define the trash retention period (e.g. 30 days).</p>
+</div>
+
+<div class="issue m">
+  <h4><span class="tag med">Medium</span> Security is weak for sensitive legal and medical data <span class="ref">§3.2, §17.2</span></h4>
+  <p>Password-only login protects FIRs, medical records and claim data. Consider optional OTP/2FA and device binding on Android. Note that SMS is out of scope, which affects mobile-number login and password recovery. India's DPDP Act 2023 obligations (consent, retention, breach handling) should be acknowledged.</p>
+</div>
+
+<div class="issue m">
+  <h4><span class="tag med">Medium</span> NFRs are not measurable <span class="ref">§17.1</span></h4>
+  <p>"Load efficiently" and "returned quickly" can't be tested. Suggested targets: list load under 2 s for 10k cases, search under 1 s, uploads up to 25 MB per file with resume, and backup RPO ≤ 24 h / RTO ≤ 4 h.</p>
+</div>
+
+<h3>Low priority: wording and consistency</h3>
+
+<div class="issue l">
+  <h4><span class="tag low">Low</span> Smaller gaps</h4>
+  <ul>
+    <li>Company has both "Company Address" and "Office Address" (§4.1). These may be duplicates.</li>
+    <li>"Case Type", "Court Name", and "District/State" have no value lists. Masters would improve filtering and reports.</li>
+    <li>"All Cases" vs "My Allocated Cases" (§16) and "Total Cases" (§10.1) don't say whether archived cases are counted.</li>
+    <li>Can an <i>inactive</i> company be selected for a new case? (§4.2)</li>
+    <li>The "Case Assignment" entity (§18.3) has no clear purpose in a single-advocate system.</li>
+    <li>Generic "Archive" (§5.3) and "Assigned to Another Advocate" both lead to Archived/Transferred. The archive reason should be required.</li>
+    <li>Hindi data entry and search (claimant names, documents) is not mentioned. Confirm whether it is needed.</li>
+    <li>The acceptance criteria don't cover auth, company management, search, notifications, or deleted-document recovery.</li>
+  </ul>
+</div>
+
+<h2>4. Open decisions: suggested answers</h2>
+<table>
+  <tr><th style="width:36%">Open decision (§21)</th><th>Suggestion</th></tr>
+  <tr><td>1. Cloud provider &amp; database</td><td>A managed PostgreSQL plus S3-compatible object storage in an India region (data residency). One option is Supabase or Firebase if the client wants to go to market fast; a REST API on AWS/GCP is the other.</td></tr>
+  <tr><td>2. Max upload size</td><td>25 MB per file. Multi-page scans are compressed before upload.</td></tr>
+  <tr><td>3. Retention &amp; backup</td><td>Keep case data indefinitely, keep trash for 30 days, take daily automated backups kept for 30 days, and test a restore every quarter.</td></tr>
+  <tr><td>4. Can archived cases be restored?</td><td>Yes. Restoring goes back to the previous status, logs the action in history, and needs confirmation.</td></tr>
+  <tr><td>5. Mandatory Jawabdawa dates?</td><td>Auto-capture the dates as timestamps when an action is taken and allow the date to be edited (back-dating). Don't make it a separate mandatory input.</td></tr>
+  <tr><td>6. Confirm registration transfer?</td><td>Yes, show a confirmation dialog. Transfer and archive both change several statuses at once.</td></tr>
+  <tr><td>7. Case numbering &amp; duplicates</td><td>Use an internal ID like <code>CMS-2026-00001</code> (year + sequence). Duplicate key as described in §3 above.</td></tr>
+</table>
+
+<h2>5. Questions to ask the client</h2>
+<ol>
+  <li>Should "Jawabdawa Pending" show only cases already sent to the company, or every case without a signed copy?</li>
+  <li>How does a case end? Is a "Closed" action needed, and with which reasons?</li>
+  <li>Do all cases go through registration, or only some? Is that known when the case is created?</li>
+  <li>Are "Company" and "Insurance Company" ever different on the same case?</li>
+  <li>Do you need the Android app to work offline at court?</li>
+  <li>Would overdue reminders (e.g. Vakalatnama not received after X days) be useful? What thresholds?</li>
+  <li>Are names and documents entered in Hindi as well as English?</li>
+  <li>Roughly how many cases per year and documents per case? (This sizes storage and cost.)</li>
+</ol>
+
+<h2>6. Workspace note</h2>
+<div class="card">
+  The workspace currently contains only the BRD PDF. There is no source code, design files or sample data yet. This review is based entirely on that document.
+</div>
+
+<footer>Generated from Advocate_Case_Management_System_BRD_v2.pdf · Document status: Detailed BRD v2.0, Initial Baseline</footer>
+</div>
+</body>
+</html>

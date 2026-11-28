@@ -1,0 +1,24 @@
+{
+  "name": "advocate-cms",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@11.8.0",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "db:start": "supabase start",
+    "db:stop": "supabase stop",
+    "db:reset": "supabase db reset",
+    "db:test": "supabase test db",
+    "db:types": "supabase gen types typescript --local > packages/db-types/src/database.types.ts"
+  },
+  "devDependencies": {
+    "supabase": "^2.40.0",
+    "turbo": "^2.5.0",
+    "typescript": "^5.8.0"
+  }
+}
