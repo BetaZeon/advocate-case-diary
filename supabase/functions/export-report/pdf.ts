@@ -1,67 +1,11 @@
-import { PDFDocument, PDFFont, rgb, StandardFonts, type PDFPage } from 'npm:pdf-lib@1.17.1';
+import { PDFDocument, rgb, type PDFPage } from 'npm:pdf-lib@1.17.1';
 import { displayCell, filterLine, fmtDateTimeIST, type ReportColumn, type ReportData } from './format.ts';
+import { TextKit } from './fonts.ts';
 
 /**
- * LIMITATION: the PDF uses the built-in Helvetica font (WinAnsi encoding) so no font file has to be
- * bundled. Characters outside WinAnsi (e.g. Devanagari/Hindi names) cannot be drawn and are replaced
- * with '?'. The XLSX export keeps the original Unicode text. Embedding a Unicode TTF (e.g. Noto Sans
- * Devanagari via @pdf-lib/fontkit) would lift this limit at the cost of a larger function bundle.
+ * Text is drawn with embedded Noto Sans + Noto Sans Devanagari (see fonts.ts), so Hindi/Devanagari names,
+ * ₹, en dashes and curly quotes render as typed. Only characters neither font covers become '?'.
  */
-const REPLACEMENTS: [RegExp, string][] = [
-  [/[‐-―−]/g, '-'], // hyphens, en/em dashes, minus
-  [/[‘’‚′]/g, "'"],
-  [/[“”„″]/g, '"'],
-  [/…/g, '...'],
-  [/₹/g, 'Rs.'],
-  [/[  -​  　]/g, ' '],
-  [/[\r\n\t]+/g, ' '],
-];
-// WinAnsi = printable ASCII + Latin-1 supplement + these CP1252 extras
-const CP1252_EXTRA = new Set('€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ');
-
-export function sanitizeWinAnsi(input: string): string {
-  let s = input;
-  for (const [re, to] of REPLACEMENTS) s = s.replace(re, to);
-  let out = '';
-  let lastQ = false;
-  for (const ch of s) {
-    const c = ch.codePointAt(0)!;
-    let keep = (c >= 0x20 && c <= 0x7e) || (c >= 0xa0 && c <= 0xff) || CP1252_EXTRA.has(ch);
-    let rep = ch;
-    if (!keep) {
-      // try stripping diacritics (e.g. 'ā' → 'a')
-      const base = ch.normalize('NFKD').replace(/[̀-ͯ]/g, '');
-      if (base && [...base].every((b) => b.codePointAt(0)! >= 0x20 && b.codePointAt(0)! <= 0x7e)) {
-        keep = true;
-        rep = base;
-      }
-    }
-    if (keep) {
-      out += rep;
-      lastQ = false;
-    } else if (!lastQ) {
-      // collapse runs of unsupported chars (combining marks included) to one '?'
-      out += '?';
-      lastQ = true;
-    }
-  }
-  return out;
-}
-
-export function truncate(text: string, font: PDFFont, size: number, maxWidth: number): string {
-  if (font.widthOfTextAtSize(text, size) <= maxWidth) return text;
-  const ell = '...';
-  const ellW = font.widthOfTextAtSize(ell, size);
-  if (ellW > maxWidth) return '';
-  let lo = 0;
-  let hi = text.length;
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    if (font.widthOfTextAtSize(text.slice(0, mid), size) + ellW <= maxWidth) lo = mid;
-    else hi = mid - 1;
-  }
-  return text.slice(0, lo).trimEnd() + ell;
-}
 
 const PAGE_W = 841.89; // A4 landscape
 const PAGE_H = 595.28;
@@ -83,17 +27,17 @@ const C_RULE = rgb(0.8, 0.8, 0.8);
  * to their 90th-percentile content width. Falls back to pure proportional scaling when space is tight.
  */
 export function columnWidths(
-  cols: ReportColumn[], cells: string[][], font: PDFFont, bold: PDFFont, avail: number, bodySize: number,
+  cols: ReportColumn[], cells: string[][], tk: TextKit, avail: number, bodySize: number,
 ): number[] {
   if (cols.length === 0) return [];
   const pad = CELL_PAD * 2;
   const stats = cols.map((c, i) => {
-    const ws = cells.map((r) => font.widthOfTextAtSize(r[i] ?? '', bodySize)).sort((a, b) => a - b);
+    const ws = cells.map((r) => tk.width(r[i] ?? '', bodySize)).sort((a, b) => a - b);
     const max = ws.length ? ws[ws.length - 1]! : 0;
     const p90 = ws.length ? ws[Math.min(ws.length - 1, Math.floor(ws.length * 0.9))]! : 0;
     // headers may wrap onto two lines, so only the longest word must fit
-    const headWord = Math.max(...c.label.split(/\s+/).map((w) => bold.widthOfTextAtSize(w, HEAD_SIZE)));
-    const head = bold.widthOfTextAtSize(c.label, HEAD_SIZE);
+    const headWord = Math.max(...c.label.split(/\s+/).map((w) => tk.width(w, HEAD_SIZE, true)));
+    const head = tk.width(c.label, HEAD_SIZE, true);
     return { max, p90, head, headWord };
   });
   const full = stats.map((s) => Math.max(s.max, s.headWord, 20) + pad + 1); // +1: float headroom
@@ -135,39 +79,37 @@ export function columnWidths(
 }
 
 /** Splits a header label into at most two lines that fit `width` (second line truncated). */
-export function wrapHeader(label: string, font: PDFFont, size: number, width: number): string[] {
-  if (font.widthOfTextAtSize(label, size) <= width) return [label];
+export function wrapHeader(label: string, tk: TextKit, size: number, width: number): string[] {
+  if (tk.width(label, size, true) <= width) return [label];
   const words = label.split(/\s+/);
   let line1 = '';
   let k = 0;
   for (; k < words.length; k++) {
     const next = line1 ? `${line1} ${words[k]}` : words[k]!;
-    if (font.widthOfTextAtSize(next, size) > width) break;
+    if (tk.width(next, size, true) > width) break;
     line1 = next;
   }
-  if (!line1) return [truncate(label, font, size, width)];
+  if (!line1) return [tk.truncate(label, size, width, true)];
   const rest = words.slice(k).join(' ');
-  return rest ? [line1, truncate(rest, font, size, width)] : [line1];
+  return rest ? [line1, tk.truncate(rest, size, width, true)] : [line1];
 }
 
 export async function renderPdf(data: ReportData): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const title = sanitizeWinAnsi(data.title);
+  const tk = await TextKit.create(doc);
+  const title = tk.clean(data.title);
   doc.setTitle(title);
   doc.setAuthor('Advocate Case Management System');
   doc.setCreator('export-report edge function');
   doc.setCreationDate(new Date(data.generated_at));
 
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-
   const cols = data.columns;
   const avail = PAGE_W - MARGIN * 2;
-  const cells = data.rows.map((row) => cols.map((c) => sanitizeWinAnsi(displayCell(c, row[c.key]))));
-  const labels = cols.map((c) => sanitizeWinAnsi(c.label));
+  const cells = data.rows.map((row) => cols.map((c) => tk.clean(displayCell(c, row[c.key]))));
+  const labels = cols.map((c) => tk.clean(c.label));
   const BODY_SIZE = cols.length > 12 ? 7 : 8;
-  const widths = columnWidths(cols.map((c, i) => ({ ...c, label: labels[i]! })), cells, font, bold, avail, BODY_SIZE);
-  const headLines = labels.map((l, i) => wrapHeader(l, bold, HEAD_SIZE, widths[i]! - CELL_PAD * 2));
+  const widths = columnWidths(cols.map((c, i) => ({ ...c, label: labels[i]! })), cells, tk, avail, BODY_SIZE);
+  const headLines = labels.map((l, i) => wrapHeader(l, tk, HEAD_SIZE, widths[i]! - CELL_PAD * 2));
   const HEAD_H = headLines.some((l) => l.length > 1) ? ROW_H + 9 : ROW_H;
 
   const pages: PDFPage[] = [];
@@ -181,11 +123,11 @@ export async function renderPdf(data: ReportData): Promise<Uint8Array> {
       const w = widths[i]!;
       const lines = headLines[i]!;
       lines.forEach((t, li) => {
-        const tw = bold.widthOfTextAtSize(t, HEAD_SIZE);
+        const tw = tk.width(t, HEAD_SIZE, true);
         const tx = c.type === 'number' ? x + w - CELL_PAD - tw : x + CELL_PAD;
         // baseline: two-line headers stack from the top; single lines are vertically centred
         const ty = lines.length === 2 ? y - 11 - li * 9 : y - HEAD_H / 2 - HEAD_SIZE / 2 + 1.5;
-        page.drawText(t, { x: tx, y: ty, size: HEAD_SIZE, font: bold, color: rgb(1, 1, 1) });
+        tk.draw(page, t, { x: tx, y: ty, size: HEAD_SIZE, bold: true, color: rgb(1, 1, 1) });
       });
       x += w;
     });
@@ -197,16 +139,16 @@ export async function renderPdf(data: ReportData): Promise<Uint8Array> {
     pages.push(page);
     y = PAGE_H - MARGIN;
     if (first) {
-      page.drawText(title, { x: MARGIN, y: y - 16, size: 16, font: bold, color: C_TEXT });
+      tk.draw(page, tk.truncate(title, 16, avail, true), { x: MARGIN, y: y - 16, size: 16, bold: true, color: C_TEXT });
       y -= 30;
-      page.drawText(truncate(sanitizeWinAnsi(filterLine(data.filters)), font, 9, avail), { x: MARGIN, y, size: 9, font, color: C_MUTED });
+      tk.draw(page, tk.truncate(tk.clean(filterLine(data.filters)), 9, avail), { x: MARGIN, y, size: 9, color: C_MUTED });
       y -= 13;
-      page.drawText(`Generated: ${fmtDateTimeIST(data.generated_at)}   |   Records: ${data.rows.length}`, {
-        x: MARGIN, y, size: 9, font, color: C_MUTED,
+      tk.draw(page, `Generated: ${fmtDateTimeIST(data.generated_at)}   |   Records: ${data.rows.length}`, {
+        x: MARGIN, y, size: 9, color: C_MUTED,
       });
       y -= 12;
     } else {
-      page.drawText(truncate(`${title} (continued)`, bold, 10, avail), { x: MARGIN, y: y - 10, size: 10, font: bold, color: C_TEXT });
+      tk.draw(page, tk.truncate(`${title} (continued)`, 10, avail, true), { x: MARGIN, y: y - 10, size: 10, bold: true, color: C_TEXT });
       y -= 18;
     }
     drawHeaderRow();
@@ -215,7 +157,7 @@ export async function renderPdf(data: ReportData): Promise<Uint8Array> {
   newPage(true);
 
   if (cells.length === 0) {
-    page.drawText('No records', { x: MARGIN + CELL_PAD, y: y - ROW_H + 4.5, size: 9, font, color: C_MUTED });
+    tk.draw(page, 'No records', { x: MARGIN + CELL_PAD, y: y - ROW_H + 4.5, size: 9, color: C_MUTED });
     y -= ROW_H;
   }
 
@@ -225,11 +167,11 @@ export async function renderPdf(data: ReportData): Promise<Uint8Array> {
     let x = MARGIN;
     cols.forEach((c, i) => {
       const w = widths[i]!;
-      const t = truncate(r[i]!, font, BODY_SIZE, w - CELL_PAD * 2);
+      const t = tk.truncate(r[i]!, BODY_SIZE, w - CELL_PAD * 2);
       if (t) {
-        const tw = font.widthOfTextAtSize(t, BODY_SIZE);
+        const tw = tk.width(t, BODY_SIZE);
         const tx = c.type === 'number' ? x + w - CELL_PAD - tw : x + CELL_PAD;
-        page.drawText(t, { x: tx, y: y - ROW_H + 4.5, size: BODY_SIZE, font, color: C_TEXT });
+        tk.draw(page, t, { x: tx, y: y - ROW_H + 4.5, size: BODY_SIZE, color: C_TEXT });
       }
       x += w;
     });
@@ -241,10 +183,10 @@ export async function renderPdf(data: ReportData): Promise<Uint8Array> {
   const n = pages.length;
   pages.forEach((p, i) => {
     const label = `Page ${i + 1} of ${n}`;
-    const lw = font.widthOfTextAtSize(label, 8);
+    const lw = tk.width(label, 8);
     p.drawLine({ start: { x: MARGIN, y: MARGIN + 12 }, end: { x: PAGE_W - MARGIN, y: MARGIN + 12 }, thickness: 0.5, color: C_RULE });
-    p.drawText(truncate(title, font, 8, avail - lw - 20), { x: MARGIN, y: MARGIN, size: 8, font, color: C_MUTED });
-    p.drawText(label, { x: PAGE_W - MARGIN - lw, y: MARGIN, size: 8, font, color: C_MUTED });
+    tk.draw(p, tk.truncate(title, 8, avail - lw - 20), { x: MARGIN, y: MARGIN, size: 8, color: C_MUTED });
+    tk.draw(p, label, { x: PAGE_W - MARGIN - lw, y: MARGIN, size: 8, color: C_MUTED });
   });
 
   return await doc.save();

@@ -611,6 +611,9 @@ isOneToOne: false
 "list_orphan_storage_objects":
 { Args: { "p_older_than"?: string }; Returns: string[]
                            },
+"login_backoff_ms":
+{ Args: { "p_phone_key": string }; Returns: number
+                           },
 "mark_all_notifications_read":
 { Args: Record<PropertyKey, never>; Returns: number
                            },

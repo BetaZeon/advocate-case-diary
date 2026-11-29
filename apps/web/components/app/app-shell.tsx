@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { KeyRound, LogOut, Menu, Plus, Search, UserCircle } from 'lucide-react';
@@ -12,6 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { SidebarNav } from './nav';
 import { NotificationBell } from './notification-bell';
 import { FullPageSpinner } from './states';
+import { IdleTimeout } from './idle-timeout';
 
 function GlobalSearch() {
   const router = useRouter();
@@ -76,9 +77,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { session, isLoading } = useSession();
   const [drawer, setDrawer] = useState(false);
+  /** Set by IdleTimeout just before it signs out, so the redirect explains why. */
+  const idleExpired = useRef(false);
 
   useEffect(() => {
-    if (!isLoading && !session) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+    if (!isLoading && !session) {
+      router.replace(idleExpired.current ? '/login?reason=idle' : `/login?next=${encodeURIComponent(pathname)}`);
+    }
   }, [isLoading, session, router, pathname]);
 
   if (isLoading || !session) return <FullPageSpinner label={isLoading ? 'Loading…' : 'Redirecting to sign in…'} />;
@@ -113,6 +118,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 p-3 sm:p-5">
           {children}
         </main>
+        <IdleTimeout
+          onExpire={() => {
+            idleExpired.current = true;
+          }}
+          onSignedOut={() => router.replace('/login?reason=idle')}
+        />
       </div>
     </div>
   );

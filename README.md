@@ -165,7 +165,8 @@ Local emails (password reset and so on) are captured by Mailpit at http://127.0.
 | `pnpm typecheck` / `pnpm lint` | TypeScript / ESLint across the workspace |
 | `pnpm test` | unit tests: `packages/shared`, `packages/api` (Vitest), `apps/web` (Vitest), `apps/mobile` (Jest) |
 | `pnpm db:start` / `pnpm db:stop` | start / stop the local Supabase stack |
-| `pnpm db:reset` | re-create the local DB from migrations + `seed.sql` |
+| `pnpm db:reset` | re-create the local DB from migrations + `seed.sql`, then upload sample files for the seeded documents (`scripts/seed-files.mjs`) |
+| `pnpm db:seed-files` | upload sample files for any `case_documents` row whose storage object is missing |
 | `pnpm db:test` | pgTAP database tests (`supabase test db`) |
 | `pnpm db:types` | regenerate `packages/db-types/src/database.types.ts` |
 | `pnpm test:functions` | edge function integration tests (`node --test`) against the local stack |

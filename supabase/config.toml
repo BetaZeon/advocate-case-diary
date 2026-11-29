@@ -428,6 +428,8 @@ enabled = true
 [functions.export-report]
 enabled = true
 verify_jwt = true
+# Noto Sans + Noto Sans Devanagari (SIL OFL 1.1) used by the PDF renderer; bundled with the function on deploy.
+static_files = ["./functions/export-report/fonts/*.ttf"]
 
 # phone-login: called before the user has a session (anon key only), so the gateway must not require a user JWT.
 [functions.phone-login]

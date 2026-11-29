@@ -84,7 +84,10 @@ function phoneKey(phone) {
 function phoneLogin(body, ip = testIp()) {
   usedLoginKeys.add(`ip:${ip}`);
   const pk = phoneKey(body?.phone);
-  if (pk) usedLoginKeys.add(pk);
+  if (pk) {
+    usedLoginKeys.add(pk);
+    usedLoginKeys.add(`pip:${pk.slice('phone:'.length)}|${ip}`);
+  }
   return fetch(`${FN}/phone-login`, {
     method: 'POST',
     headers: { apikey: ANON, Authorization: `Bearer ${ANON}`, 'Content-Type': 'application/json', 'x-forwarded-for': ip },
@@ -354,39 +357,83 @@ describe('phone-login', () => {
     assert.ok(Math.abs(t1 - t0 - (t2 - t1)) < 600, `timing gap ${t1 - t0}ms vs ${t2 - t1}ms`);
   });
 
-  test('5 failures lock a (throwaway, unregistered) phone: 6th attempt → 429 TOO_MANY_ATTEMPTS, also from another IP', async () => {
-    const phone = `9${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}`; // never the seeded advocate
+  const throwaway = (first = '9') => `${first}${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}`;
+
+  test('5 failures lock only that phone from that IP (429 + Retry-After); the same number from another IP still gets 401', async () => {
+    const phone = throwaway(); // unregistered: locks behave the same for unknown numbers (no enumeration)
     assert.notEqual(phone, DEMO.phone);
     const ip = testIp();
-    const keys = [`phone:+91${phone}`, `ip:${ip}`];
+    for (let i = 1; i <= 5; i++) {
+      const res = await phoneLogin({ phone, password: `Wrong-${i}` }, ip);
+      assert.equal(res.status, 401, `attempt ${i}`);
+      assert.deepEqual(await res.json(), { error: 'INVALID_CREDENTIALS' });
+    }
+    const locked = await phoneLogin({ phone, password: 'Whatever123!' }, ip);
+    assert.equal(locked.status, 429);
+    assert.deepEqual(await locked.json(), { error: 'TOO_MANY_ATTEMPTS' });
+    assert.equal(locked.headers.get('retry-after'), '900');
+
+    const otherIp = await phoneLogin({ phone, password: 'Whatever123!' });
+    assert.equal(otherIp.status, 401, 'a (phone, IP A) lock does not lock the number from IP B');
+    await otherIp.body?.cancel();
+  });
+
+  test('a lock on IP A for the advocate\'s number does NOT block a correct login from IP B', async () => {
+    const ipA = testIp();
+    const ipB = testIp();
     try {
       for (let i = 1; i <= 5; i++) {
-        const res = await phoneLogin({ phone, password: `Wrong-${i}` }, ip);
+        const res = await phoneLogin({ phone: DEMO.phone, password: `Wrong-${i}` }, ipA);
         assert.equal(res.status, 401, `attempt ${i}`);
-        assert.deepEqual(await res.json(), { error: 'INVALID_CREDENTIALS' });
+        await res.body?.cancel();
       }
-      const locked = await phoneLogin({ phone, password: 'Whatever123!' }, ip);
-      assert.equal(locked.status, 429);
-      assert.deepEqual(await locked.json(), { error: 'TOO_MANY_ATTEMPTS' });
-      assert.equal(locked.headers.get('retry-after'), '900');
+      const lockedA = await phoneLogin({ phone: DEMO.phone, password: DEMO.password }, ipA);
+      assert.equal(lockedA.status, 429, 'IP A is locked for this number even with the right password');
+      await lockedA.body?.cancel();
 
-      // the phone key is locked regardless of the caller's IP
-      const otherIp = await phoneLogin({ phone, password: 'Whatever123!' });
-      assert.equal(otherIp.status, 429);
-      await otherIp.body?.cancel();
-
-      // the IP key is locked too: a different (unknown) phone from the same IP is refused without a password check
-      const sameIp = await phoneLogin({ phone: `8${phone.slice(1)}`, password: 'Whatever123!' }, ip);
-      assert.equal(sameIp.status, 429);
-      await sameIp.body?.cancel();
+      const fromB = await phoneLogin({ phone: DEMO.phone, password: DEMO.password }, ipB);
+      const j = await fromB.json();
+      assert.equal(fromB.status, 200, JSON.stringify(j));
+      assert.ok(j.access_token, 'session issued from IP B');
     } finally {
-      for (const k of [...keys, `phone:+918${phone.slice(1)}`]) await svcRpc('clear_login_attempts', { p_key: k });
+      for (const k of [`pip:+91${DEMO.phone}|${ipA}`, `pip:+91${DEMO.phone}|${ipB}`, `ip:${ipA}`, `ip:${ipB}`, `phone:+91${DEMO.phone}`]) {
+        await svcRpc('clear_login_attempts', { p_key: k });
+      }
     }
-    // after clearing, the number is back to plain 401s
-    const after = await phoneLogin({ phone, password: 'Wrong-again' }, ip);
-    assert.equal(after.status, 401);
-    await after.body?.cancel();
-    for (const k of keys) await svcRpc('clear_login_attempts', { p_key: k });
+  });
+
+  test('one IP is locked after 20 failures across different numbers', async () => {
+    const ip = testIp();
+    const phones = Array.from({ length: 20 }, () => throwaway('8'));
+    for (let i = 0; i < phones.length; i += 5) {
+      const batch = await Promise.all(phones.slice(i, i + 5).map((phone) => phoneLogin({ phone, password: 'Wrong-pass' }, ip)));
+      for (const r of batch) {
+        assert.equal(r.status, 401);
+        await r.body?.cancel();
+      }
+    }
+    const res = await phoneLogin({ phone: throwaway('8'), password: 'Wrong-pass' }, ip);
+    assert.equal(res.status, 429, 'IP-wide lock after 20 failures');
+    assert.deepEqual(await res.json(), { error: 'TOO_MANY_ATTEMPTS' });
+  });
+
+  test('failures for a number from many IPs add an exponential delay instead of a hard lock', async () => {
+    const phone = throwaway('7');
+    const timed = async () => {
+      const t0 = Date.now();
+      const r = await phoneLogin({ phone, password: 'Wrong-pass' }); // fresh IP each call: no pair / IP lock
+      await r.body?.cancel();
+      return { status: r.status, ms: Date.now() - t0 };
+    };
+    const first = await timed();
+    for (let i = 0; i < 5; i++) await timed();
+    const later = await timed(); // 6 prior failures → 100 ms · 2^5 = 3.2 s extra
+    assert.equal(first.status, 401);
+    assert.equal(later.status, 401, 'no hard lock below 50 failures/hour');
+    // the delay runs inside the 900 ms padding window, so compare absolute durations
+    assert.ok(first.ms < 2000, `first attempt not delayed: ${first.ms} ms`);
+    assert.ok(later.ms >= 3000, `backoff grew: first ${first.ms} ms, later ${later.ms} ms`);
+    assert.ok(later.ms < 8000, `backoff capped: ${later.ms} ms`);
   });
 
   test('lockout RPCs are service-role only', async () => {
@@ -395,6 +442,7 @@ describe('phone-login', () => {
         ['is_login_locked', { p_key: 'phone:+919876543210' }],
         ['record_login_attempt', { p_key: 'phone:+919876543210', p_success: true }],
         ['clear_login_attempts', { p_key: 'phone:+919876543210' }],
+        ['login_backoff_ms', { p_phone_key: 'phone:+919876543210' }],
         ['list_orphan_storage_objects', {}],
       ]) {
         const res = await fetch(`${URL_}/rest/v1/rpc/${fn}`, {

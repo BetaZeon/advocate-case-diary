@@ -3,15 +3,20 @@
  * Body: { phone: string, password: string }
  * → 200 { access_token, refresh_token }   (client calls supabase.auth.setSession)
  * → 401 { error: 'INVALID_CREDENTIALS' } for ANY credential failure (unknown phone, wrong password, bad input)
- * → 429 { error: 'TOO_MANY_ATTEMPTS' } (Retry-After: 900) when the phone number or the caller's IP has
- *        5 failed attempts in the last 15 minutes, or when GoTrue itself rate-limits the sign-in.
+ * → 429 { error: 'TOO_MANY_ATTEMPTS' } (Retry-After: 900) when a throttle key is locked, or when GoTrue itself
+ *        rate-limits the sign-in.
+ *
+ * Throttling (migration 20261129000017_login_throttle_tiers.sql), keys recorded for every attempt:
+ *   pip:+<phone>|<ip>  5 failures / 15 min → locked (primary lock: one attacker only locks their own IP for that number)
+ *   ip:<ip>           20 failures / 15 min → locked (one IP spraying many numbers)
+ *   phone:+<phone>    50 failures / 1 hour → locked (distributed attack), plus an exponential delay before the password
+ *                     check (100 ms · 2^(n-1), max 5 s) for the number's failures in the last 15 minutes.
+ * The IP is the first x-forwarded-for entry ('unknown' when absent).
  *
  * The phone → email lookup runs server-side with the service role so emails are never exposed.
  * Every response is padded to the same minimum duration so unknown phones and wrong passwords
  * are indistinguishable by body or timing (no user enumeration). Failures are recorded for unknown
- * numbers too, so a lock never reveals whether a number is registered.
- * Attempts are stored in private.login_attempts via the service-role RPCs
- * is_login_locked / record_login_attempt (migration 20261129000013_login_attempts.sql).
+ * numbers too, so locks and delays never reveal whether a number is registered.
  */
 import { corsHeaders, handlePreflight } from '../_shared/cors.ts';
 import { json, methodNotAllowed, sleep } from '../_shared/http.ts';
@@ -20,6 +25,7 @@ import { adminClient, anonClient } from '../_shared/supabase.ts';
 const MIN_RESPONSE_MS = 900;
 const JITTER_MS = 100;
 const LOCK_SECONDS = 15 * 60;
+const MAX_BACKOFF_MS = 5000;
 
 type Tokens = { access_token: string; refresh_token: string };
 type Outcome = { kind: 'ok'; tokens: Tokens } | { kind: 'fail' } | { kind: 'rate_limited' };
@@ -57,6 +63,13 @@ async function anyLocked(keys: string[]): Promise<boolean> {
     if (r.data === true) return true;
   }
   return false;
+}
+
+async function backoffMs(phoneKey: string | null): Promise<number> {
+  if (!phoneKey) return 0;
+  const { data, error } = await adminClient().rpc('login_backoff_ms', { p_phone_key: phoneKey });
+  if (error) throw new Error(`login_backoff_ms failed: ${error.message}`);
+  return Math.min(MAX_BACKOFF_MS, Math.max(0, Number(data) || 0));
 }
 
 async function record(keys: string[], success: boolean): Promise<void> {
@@ -119,7 +132,9 @@ Deno.serve(async (req) => {
     const password = typeof body?.password === 'string' ? body.password : null;
     const digits = phone ? normalizePhoneDigits(phone) : null;
     const ip = clientIp(req);
-    const keys = [digits ? `phone:+${digits}` : null, ip ? `ip:${ip}` : null].filter((k): k is string => !!k);
+    const phoneKey = digits ? `phone:+${digits}` : null;
+    const pairKey = digits ? `pip:+${digits}|${ip ?? 'unknown'}` : null;
+    const keys = [pairKey, ip ? `ip:${ip}` : null, phoneKey].filter((k): k is string => !!k);
 
     if (keys.length && (await anyLocked(keys))) {
       // locked: never touch the password, so a lock leaks nothing about the account
@@ -128,6 +143,9 @@ Deno.serve(async (req) => {
       outcome = { kind: 'fail' };
       await record(keys, false);
     } else {
+      // slows distributed guessing against one number; same delay for known and unknown numbers
+      const delay = await backoffMs(phoneKey);
+      if (delay > 0) await sleep(delay);
       outcome = await attempt(digits, password);
       if (outcome.kind !== 'rate_limited') await record(keys, outcome.kind === 'ok');
     }

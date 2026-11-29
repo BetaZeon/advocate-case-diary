@@ -51,26 +51,48 @@ make the setting explicit in case the config isn't picked up.
 | Function | verify_jwt | Why |
 | --- | --- | --- |
 | `export-report` | true | Requires a signed-in user. It also calls `auth.getUser()` and runs `get_report` **with the caller's token**, so RLS limits rows to that user. |
-| `phone-login` | false | It's called before a session exists, with the anon key. It returns the same 401 for every failure and pads every response to about 1 s, so attackers can't enumerate users. It also locks out brute force (see *Phone-login lockout* below). |
+| `phone-login` | false | It's called before a session exists, with the anon key. It returns the same 401 for every failure and pads every response to about 1 s, so attackers can't enumerate users. It also throttles brute force (see *Phone-login throttling* below). |
 | `purge-trash` | false | The function itself requires the exact service-role or secret key. The gateway JWT check would accept *any* signed-in user's token, so the function's own check is stricter. |
 
 `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are injected into functions automatically. No extra secrets are
 needed. If you later rotate to the new API keys (`sb_publishable_…` / `sb_secret_…`), `purge-trash` also accepts keys from
 `SUPABASE_SECRET_KEYS`. In that case, also update the Vault secret in 1.4.
 
-#### Phone-login lockout
+`export-report` bundles its PDF fonts as static files (`static_files` in `supabase/config.toml`): Noto Sans (Latin subset) and
+Noto Sans Devanagari Regular/Bold, SIL OFL 1.1 (licences in `supabase/functions/export-report/fonts/`), about 480 KB in total. Text is
+shaped with HarfBuzz (`npm:harfbuzzjs`, WebAssembly), so Hindi names render with correct conjuncts and matras. Fonts and the
+HarfBuzz module load once per isolate; the first PDF after a cold start takes about 1 s longer. Each PDF embeds only the glyphs it uses.
 
-`phone-login` records every attempt in `private.login_attempts` (migration `20261129000013_login_attempts.sql`; no client
-access) under two keys: `phone:+<E.164 number>` and `ip:<address>` (first entry of `x-forwarded-for`, when present).
-A key with **5 failures in 15 minutes** (counted after its last success) is locked: the function answers
-`429 {"error":"TOO_MANY_ATTEMPTS"}` with `Retry-After: 900` without checking the password. A GoTrue 429 (Auth rate limit) is
-passed on as the same 429. Failures for *unknown* numbers are recorded too, so a lock never reveals whether a number is
-registered. The apps show "Too many attempts. Try again in 15 minutes."
+#### Phone-login throttling
 
-- Unlock early (e.g. after the advocate calls you): `select public.clear_login_attempts('phone:+919876543210');` in the SQL editor.
+`phone-login` records every attempt in `private.login_attempts` (no client access) under three keys
+(migrations `20261129000013_login_attempts.sql`, `20261129000017_login_throttle_tiers.sql`):
+
+| Key | Limit | Purpose |
+| --- | --- | --- |
+| `pip:+<phone>\|<ip>` | 5 failures / 15 min → locked | primary lock: a guesser only locks **their own IP** for that number |
+| `ip:<ip>` | 20 failures / 15 min → locked | one IP spraying many numbers |
+| `phone:+<phone>` | 50 failures / 1 hour → locked | a distributed attack against one number |
+
+In addition, before checking a password, the function waits `100 ms × 2^(n−1)` (max **5 s**), where n is the number's failures
+in the last 15 minutes (`login_backoff_ms`). This slows a distributed attack without letting one attacker hard-lock the real user's
+number. A wrong guess from IP A therefore never stops the advocate signing in from IP B. Failures count after the key's last
+success, and successes reset the delay. The IP is the first `x-forwarded-for` entry.
+
+A locked key gets `429 {"error":"TOO_MANY_ATTEMPTS"}` with `Retry-After: 900`, and the password is not checked. A GoTrue 429 (Auth
+rate limit) becomes the same 429. Failures for *unknown* numbers are recorded too, so locks and delays never reveal whether a
+number is registered. The apps show "Too many attempts. Try again in 15 minutes."
+
+- Admin unlock, in the SQL editor: `select public.clear_login_attempts('phone:+919876543210');` (also `pip:+919876543210|<ip>` / `ip:<ip>`).
+  See what is locked with `select key, count(*) from private.login_attempts where not success and attempted_at > now() - interval '1 hour' group by 1 order by 2 desc;`
 - Old rows are deleted daily by the pg_cron job `purge-login-attempts` (02:00 UTC, keeps 7 days).
-- Trade-off: anyone who knows the advocate's number can lock **phone** login for 15 minutes by guessing; email login is unaffected.
-  The IP key is best-effort, because `x-forwarded-for` can carry a client-supplied first entry; the phone key is the main control.
+- Limits: `x-forwarded-for` can carry a client-supplied first entry, so an attacker who rotates it avoids the IP tiers and
+  only meets the per-number delay and the 50/hour lock. A determined distributed attacker can still lock **phone** login for an
+  hour; email login is unaffected.
+- **Recommended for production:** turn on **CAPTCHA protection** (Dashboard → Authentication → Attack Protection, hCaptcha or
+  Cloudflare Turnstile). GoTrue then requires a `captchaToken` on email sign-in and password-reset requests. phone-login calls
+  GoTrue's password grant server-side, so to cover it too, verify the token in the function (hCaptcha `siteverify` /
+  Turnstile `siteverify`) before the password check, and pass `captchaToken` from the login forms.
 
 Smoke-test after deploying:
 
@@ -127,6 +149,7 @@ $$);
 | Rate limits | keep the defaults or tighten them (for example, sign-in/sign-up: 30 per 5 min per IP; token refresh at the default) |
 | JWT expiry | 3600 s (default). Refresh-token rotation is ON, with a reuse interval of 10 s |
 | Sessions (Pro plan) | **Authentication → Sessions**: set a **time-box** (e.g. 7–30 days: users must sign in again after this long) and an **inactivity timeout** (e.g. 8–24 h). Both are recommended for a system holding client case files; they need the Pro plan. Optionally *single session per user* |
+| Web inactivity timeout | built in (BRD §17.2): the web portal signs out after **30 minutes** without mouse, keyboard, touch or tab-visibility activity in any open tab, with a "Stay signed in" warning 1 minute before (`IDLE_TIMEOUT_MS` in `apps/web/lib/idle-timeout.ts`). The Supabase session settings above still apply server-side |
 | SMTP | configure a custom SMTP provider (for example, Amazon SES in ap-south-1, Postmark or Zoho). The built-in mailer is rate-limited and not meant for production |
 | Email templates | brand the *Invite user*, *Reset password* and *Change email* templates. The reset link must point to the web **`/reset-password`** page (the web sends `redirectTo = <site>/reset-password`; add it to Redirect URLs) or the app deep link |
 
@@ -246,9 +269,9 @@ eas submit -p android --profile production  # optional: upload to Play Console
 - [ ] Storage bucket is private, and object paths are scoped to `auth.uid()`.
 - [ ] HTTPS only. Supabase and Vercel enforce TLS, and the app uses `https://` URLs (no cleartext traffic in production Android builds).
 - [ ] Public sign-ups are disabled, email confirmation is on, and the strong password policy and leaked-password check are on.
-- [ ] Auth rate limits are reviewed, and `phone-login` returns uniform 401s with constant-time padding and locks after 5 failures in 15 minutes (429).
+- [ ] Auth rate limits are reviewed, and `phone-login` returns uniform 401s with constant-time padding and throttles per (phone, IP), per IP and per phone with backoff (429); CAPTCHA considered.
 - [ ] Clients cannot hard-delete cases or audit rows (activity, documents, tracking, notifications): verified by `01_security.test.sql`.
-- [ ] Web security headers (CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`) are present: `curl -I https://<your-web-domain>/login`. Set `NEXT_PUBLIC_SUPABASE_URL` at build time, because the CSP's `connect-src`/`img-src`/`frame-src` are derived from it.
+- [ ] Web security headers are present: `curl -I https://<your-web-domain>/login` shows `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, and a `Content-Security-Policy` whose `script-src` is `'self' 'nonce-<random>' 'strict-dynamic'` (a new nonce on every response, set in `apps/web/middleware.ts`; no `'unsafe-inline'` for scripts). Styles keep `'unsafe-inline'` (inline style attributes from React/Radix/Recharts). Every page renders dynamically so it can carry the nonce. Set `NEXT_PUBLIC_SUPABASE_URL` at build time, because the CSP's `connect-src`/`img-src`/`frame-src` are derived from it.
 - [ ] Supabase session time-box and inactivity timeout configured (Pro plan, see 1.5).
 - [ ] Network restrictions on direct DB access, and SSL enforced.
 - [ ] Dependencies are audited (`pnpm audit`) before each release.

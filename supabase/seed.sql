@@ -4,7 +4,8 @@
 --   other@example.com    / Password123!   (second tenant for RLS isolation checks)
 -- Cases are created through the real RPCs (with request.jwt.claims set) so tracking rows,
 -- activity and notifications are consistent; timestamps are then back-dated.
--- NOTE: seeded case_documents rows have no matching storage objects (downloads will 404).
+-- NOTE: seeded case_documents rows are inserted without storage objects; `pnpm db:reset` then runs
+--       scripts/seed-files.mjs, which uploads a small sample file to every row's storage_path.
 --       register_document requires the uploaded object to exist, so the seed inserts document rows
 --       directly (pg_temp.seed_doc) with the same activity / jawabdawa auto-prepare side effects.
 -- =============================================================================

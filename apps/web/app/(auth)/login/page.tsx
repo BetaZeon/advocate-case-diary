@@ -20,6 +20,7 @@ function LoginForm() {
   const params = useSearchParams();
   const next = safeNext(params.get('next'), typeof window === 'undefined' ? 'http://localhost' : window.location.origin);
   const { session, isLoading } = useSession();
+  const idleNotice = params.get('reason') === 'idle';
   const signIn = useSignIn();
   const form = useForm<LoginValues>({ resolver: zodResolver(loginSchema), defaultValues: { identifier: '', password: '' } });
 
@@ -41,6 +42,11 @@ function LoginForm() {
         <h1 className="text-lg font-semibold">Sign in</h1>
         <p className="text-sm text-muted-foreground">Use your email address or registered mobile number.</p>
       </div>
+      {idleNotice && !signIn.error ? (
+        <div role="status" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          You were signed out after 30 minutes of inactivity. Please sign in again.
+        </div>
+      ) : null}
       {signIn.error ? (
         <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
           {signIn.error.message}
