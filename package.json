@@ -12,19 +12,12 @@
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
     "test": "turbo run test",
-    "db:start": "supabase start",
-    "db:stop": "supabase stop",
-    "db:reset": "supabase db reset && node scripts/seed-files.mjs",
-    "db:seed-files": "node scripts/seed-files.mjs",
-    "db:test": "supabase test db",
-    "test:functions": "node --test supabase/functions/tests/*.test.mjs",
-    "db:types": "supabase gen types typescript --local > packages/db-types/src/database.types.ts",
     "dev:server": "pnpm --filter devserver dev",
     "server:e2e": "pnpm --filter devserver start:e2e",
-    "test:devserver": "pnpm --filter devserver test"
+    "test:devserver": "pnpm --filter devserver test",
+    "build:apk": "pnpm --filter mobile prebuild && cd apps/mobile/android && ./gradlew assembleRelease"
   },
   "devDependencies": {
-    "supabase": "^2.40.0",
     "turbo": "^2.5.0",
     "typescript": "^5.8.0"
   }

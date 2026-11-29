@@ -4,7 +4,7 @@ packages:
 allowBuilds:
   '@parcel/watcher': false
   esbuild: true
-  supabase: true
+  supabase: set this to true or false
 # One React for the whole workspace. Expo SDK 58 pins react/react-dom 19.3.0; without this, ^19 ranges in
 # packages/api (dev) and apps/web resolve to a newer patch, and the mobile bundle would get a second React
 # (two React / QueryClient instances, "Invalid hook call"). Bump together with the Expo SDK.
