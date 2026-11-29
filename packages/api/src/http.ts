@@ -160,7 +160,8 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpCmsClient
   const baseUrl = (options.baseUrl ?? '').replace(/\/+$/, '');
   const storage = options.storage ?? defaultStorage();
   const tokenKey = options.tokenKey ?? DEFAULT_TOKEN_KEY;
-  const doFetch: typeof fetch = options.fetch ?? ((...a: Parameters<typeof fetch>) => globalThis.fetch(...a));
+  // Cast: React Native's global fetch typing differs from lib.dom's (no URL input), which breaks the mobile typecheck.
+  const doFetch = (options.fetch ?? ((input: RequestInfo, init?: RequestInit) => globalThis.fetch(input, init))) as typeof fetch;
   const Xhr = options.XMLHttpRequest === undefined ? (globalThis as { XMLHttpRequest?: typeof XMLHttpRequest }).XMLHttpRequest : options.XMLHttpRequest;
   const requestTimeoutMs = options.requestTimeoutMs ?? 60_000;
   const longPollSeconds = Math.min(25, Math.max(0, options.longPollSeconds ?? 25));
