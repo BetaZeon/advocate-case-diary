@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { toast } from 'sonner';
 import { AlertTriangle, Save } from 'lucide-react';
 import { caseInputSchema, type CaseRow, type CreateCaseResult } from '@cms/shared';
-import { isCmsError, useCompanies, useCreateCase, useUpdateCase, type CaseDetail } from '@cms/api';
+import { duplicateCaseCodes, isCmsError, useCompanies, useCreateCase, useUpdateCase, type CaseDetail } from '@cms/api';
 import { Button } from '@/components/ui/button';
 import { Input, NativeSelect, Textarea } from '@/components/ui/input';
 import { Field } from '@/components/ui/field';
@@ -72,6 +72,8 @@ export function CaseForm({ existing }: { existing?: CaseDetail }) {
   const [needsRegistration, setNeedsRegistration] = useState(false);
   const [duplicates, setDuplicates] = useState<Duplicates | null>(null);
   const [pending, setPending] = useState<FormOut | null>(null);
+  /** Case codes the edited case would duplicate (update_case raised DUPLICATE). */
+  const [editDuplicates, setEditDuplicates] = useState<string[] | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const form = useForm<FormIn, unknown, FormOut>({ resolver: zodResolver(formSchema), defaultValues: defaultsFrom(existing) });
   const { errors } = form.formState;
@@ -120,20 +122,31 @@ export function CaseForm({ existing }: { existing?: CaseDetail }) {
     );
   };
 
+  // mutateAsync (not mutate callbacks): a successful save invalidates the case, the edit page re-keys this form by
+  // updated_at and unmounts it, and per-call mutate callbacks are dropped on unmount.
+  const doUpdate = async (values: FormOut, allowDuplicate: boolean) => {
+    if (!existing) return;
+    setFormError(null);
+    try {
+      await update.mutateAsync({ caseId: existing.id, patch: values, allowDuplicate });
+    } catch (e) {
+      if (isCmsError(e) && e.code === 'DUPLICATE' && !allowDuplicate) {
+        setPending(values);
+        setEditDuplicates(duplicateCaseCodes(e));
+        return;
+      }
+      handleError(e);
+      return;
+    }
+    setEditDuplicates(null);
+    toast.success('Case updated');
+    router.push(`/cases/${existing.id}`);
+  };
+
   const onSubmit = form.handleSubmit(
     (values) => {
       if (isEdit) {
-        setFormError(null);
-        update.mutate(
-          { caseId: existing.id, patch: values },
-          {
-            onSuccess: () => {
-              toast.success('Case updated');
-              router.push(`/cases/${existing.id}`);
-            },
-            onError: handleError,
-          },
-        );
+        void doUpdate(values, false);
       } else {
         doCreate(values, false);
       }
@@ -277,6 +290,38 @@ export function CaseForm({ existing }: { existing?: CaseDetail }) {
               }}
             >
               {create.isPending ? 'Creating…' : 'Create anyway'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!editDuplicates} onOpenChange={(o) => !o && setEditDuplicates(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="size-5 text-amber-600" aria-hidden /> Possible duplicate case
+            </DialogTitle>
+            <DialogDescription>
+              With these changes the case has the same company and appointment reference or claim number as the following case(s).
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="flex flex-col divide-y rounded-md border text-sm" aria-label="Matching cases">
+            {(editDuplicates?.length ? editDuplicates : ['another case']).map((code) => (
+              <li key={code} className="p-2.5 font-mono text-xs font-semibold">
+                {code}
+              </li>
+            ))}
+          </ul>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditDuplicates(null)}>
+              Go back
+            </Button>
+            <Button
+              disabled={update.isPending}
+              onClick={() => {
+                if (pending) void doUpdate(pending, true);
+              }}
+            >
+              {update.isPending ? 'Saving…' : 'Save anyway'}
             </Button>
           </DialogFooter>
         </DialogContent>

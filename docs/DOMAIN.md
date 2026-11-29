@@ -36,7 +36,7 @@ Every table has `owner_id` (default `auth.uid()`), and RLS restricts every row t
 | (new) | `create_case` with needs_registration = true | none | `registration_pending` | registration `sent` (sent_at = now) |
 | `allocated` | `send_for_registration` | registration `not_sent` or `transferred` | `registration_pending` | registration `sent`, sent_at |
 | `registration_pending` | `transfer_to_allocated` (**confirm**) | registration `received_awaiting_decision` | `allocated` | registration `transferred`, decided_at. The Vakalatnama and Jawabdawa queues start now |
-| `registration_pending` | `assign_to_other_advocate` (**confirm**) | registration `received_awaiting_decision` | `archived` | registration `assigned_to_other`, archive_reason `assigned_to_other_advocate`, previous_lifecycle `registration_pending` |
+| `registration_pending` | `assign_to_other_advocate` (**confirm**; **reason required**, BRD §9 Option B) | registration `received_awaiting_decision` | `archived` | registration `assigned_to_other`, archive_reason `assigned_to_other_advocate`, previous_lifecycle `registration_pending` |
 | `allocated` | `close_case` (**confirm**; reason: disposed, settled, withdrawn or other) | none | `closed` | previous_lifecycle, close_reason, closed_at |
 | `allocated`, `registration_pending` or `closed` | `archive_case` (**confirm**; reason: assigned_to_other_advocate, no_longer_required or other) | none | `archived` | previous_lifecycle, archive_reason, archived_at |
 | `archived` or `closed` | `restore_case` (**confirm**) | none | `previous_lifecycle` (default `allocated`). If registration was `assigned_to_other`, the case goes back to `registration_pending` with registration `received_awaiting_decision` | reasons cleared, activity logged |
@@ -74,8 +74,8 @@ A case appears in a queue when **all** of the conditions in its row hold. These 
 | Queue (view) | lifecycle | Tracking condition | Ageing measured from | Threshold setting (default) |
 | --- | --- | --- | --- | --- |
 | My Allocated Cases (`v_my_allocated`) | `allocated` | none | (no ageing) | n/a |
-| Vakalatnama Pending (`v_vakalatnama_pending`) | `allocated` | vakalatnama `pending_receipt` | `appointment_date` | `vakalatnama_days` (15) |
-| Jawabdawa To Be Sent (`v_jawabdawa_to_send`) | `allocated` | stage `pending_preparation` or `prepared` | `appointment_date` | `jawabdawa_sent_days` (10) |
+| Vakalatnama Pending (`v_vakalatnama_pending`) | `allocated` | vakalatnama `pending_receipt` | `appointment_date`; after a registration transfer, the later of `appointment_date` and the transfer date (see below) | `vakalatnama_days` (15) |
+| Jawabdawa To Be Sent (`v_jawabdawa_to_send`) | `allocated` | stage `pending_preparation` or `prepared` | same as Vakalatnama Pending | `jawabdawa_sent_days` (10) |
 | Jawabdawa Pending (`v_jawabdawa_pending`) | `allocated` | stage `sent_to_company` | jawabdawa `sent_at` | `jawabdawa_sent_days` (10) |
 | Registration Pending (`v_registration_pending`) | `registration_pending` | none (`sent` or `received_awaiting_decision`) | registration `sent_at` | `registration_days` (30) |
 | Archived / Closed (`v_archived`) | `archived` or `closed` | none | (no ageing) | n/a |
@@ -88,11 +88,20 @@ Some consequences of these rules:
 
 ### Days pending and overdue
 
-- `days_pending = current_date − reference_date` (whole days). The reference date is in the table above.
+- `days_pending = today_ist − reference_date` (whole days). The reference date is in the table above.
+- All dates are **IST calendar dates**: `private.today_ist()` = `(now() at time zone 'Asia/Kolkata')::date`, and timestamps are
+  converted with `(ts at time zone 'Asia/Kolkata')::date`. (The database runs in UTC, so plain `current_date` would be a day
+  behind between 00:00 and 05:30 IST.) The same applies to the `search_cases` *created* date filters, the overdue job's dedupe
+  date and the year in `case_code`.
+- **After a registration transfer** (`registration_status = 'transferred'`), Vakalatnama Pending and Jawabdawa To Be Sent age from
+  `greatest(appointment_date, IST date of registration_tracking.decided_at)`. The Vakalatnama/Jawabdawa work only starts once the
+  case is transferred, so a case that spent 40 days in registration starts at 0 days instead of being instantly overdue.
 - `is_overdue = days_pending > threshold`, where the threshold comes from the owner's `app_settings` (or the defaults 15/10/30).
 - Every day at 00:30 UTC (06:00 IST), `generate_overdue_notifications()` (pg_cron) inserts an `overdue_vakalatnama`, `overdue_jawabdawa`
   or `overdue_registration` notification for each overdue case. A dedupe key per case, type and day makes the job idempotent.
-- The dashboard's *overdue* count and list, and the **Ageing report**, use the same views.
+- The dashboard's *overdue* count and list, the queue reports, the **Ageing report** (whose *Pending Since* is
+  `today_ist − days_pending`) and the overdue notification job all read `days_pending` / `is_overdue` from the same views, so
+  they always agree.
 
 ## 4. Reports
 
@@ -141,7 +150,7 @@ These decisions fill the gaps and contradictions found in BRD v2.0 (see `BRD_Ana
 | 3 | Lifecycle statuses had no transitions (Draft, Active, Closed undefined) | Lifecycle is `allocated / registration_pending / closed / archived`. **Close Case** takes a reason (disposed, settled, withdrawn or other). **Archive** requires a reason |
 | 4 | The registration flow conflicted with the default queues | "Needs registration?" is asked at creation. A case in registration is out of the Vakalatnama and Jawabdawa queues until it is transferred |
 | 5 | No reminders or ageing | Every queue has *days pending*. Thresholds are configurable (15/10/30 days). A daily overdue notification job and an **Ageing report** were added |
-| 6 | Mandatory fields and duplicates were undefined | Company, Appointment Date, Case Title and Claimant Name are mandatory. A duplicate is the same company with the same Appointment Ref No. or Claim No. This is a soft block that the user can override |
+| 6 | Mandatory fields and duplicates were undefined | Company, Appointment Date, Case Title and Claimant Name are mandatory. A duplicate is the same company with the same Appointment Ref No. or Claim No. This is a soft block that the user can override, both on create and when an edit changes the company, Appointment Ref No. or Claim No. (`update_case` raises `DUPLICATE: <case codes>` unless `p_allow_duplicate`) |
 | 7 | Case numbering (open decision 7) | Internal `CMS-YYYY-NNNNN` from a DB sequence. The court case number is optional |
 | 8 | Max upload size (open decision 2) | 25 MB per file |
 | 9 | Retention and backup (open decision 3) | Case data is kept indefinitely. Trash is kept 30 days and then purged automatically. Daily backups, PITR recommended and a quarterly restore test (see DEPLOYMENT.md) |

@@ -13,6 +13,9 @@ export interface MockOptions {
   invoke?: (name: string, opts: { body?: unknown }) => Result | Promise<Result>;
   signInWithPassword?: (creds: { email: string; password: string }) => Result | Promise<Result>;
   setSession?: (tokens: { access_token: string; refresh_token: string }) => Result | Promise<Result>;
+  updateUser?: (attrs: Record<string, unknown>) => Result | Promise<Result>;
+  /** email on the session user (default 'user@example.com'; null = phone-only account). */
+  email?: string | null;
 }
 
 export function createMockClient(opts: MockOptions = {}) {
@@ -24,9 +27,11 @@ export function createMockClient(opts: MockOptions = {}) {
     invoke: [] as { name: string; opts: { body?: unknown } }[],
     signInWithPassword: [] as { email: string; password: string }[],
     setSession: [] as { access_token: string; refresh_token: string }[],
+    updateUser: [] as Record<string, unknown>[],
   };
   const userId = opts.userId === undefined ? 'user-1' : opts.userId;
-  const session = userId ? { access_token: 'tok', refresh_token: 'ref', user: { id: userId } } : null;
+  const email = opts.email === undefined ? 'user@example.com' : opts.email;
+  const session = userId ? { access_token: 'tok', refresh_token: 'ref', user: { id: userId, email: email ?? undefined } } : null;
 
   function builder(table: string) {
     const call: FromCall = { table, chain: [] };
@@ -80,6 +85,10 @@ export function createMockClient(opts: MockOptions = {}) {
       setSession: async (t: { access_token: string; refresh_token: string }) => {
         calls.setSession.push(t);
         return opts.setSession ? opts.setSession(t) : { data: { session: { access_token: t.access_token } }, error: null };
+      },
+      updateUser: async (attrs: Record<string, unknown>) => {
+        calls.updateUser.push(attrs);
+        return opts.updateUser ? opts.updateUser(attrs) : { data: { user: { id: userId } }, error: null };
       },
       signOut: async () => ({ error: null }),
     },

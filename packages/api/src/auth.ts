@@ -2,7 +2,7 @@ import type { Session, User } from '@supabase/supabase-js';
 import { EDGE_FUNCTIONS, type PhoneLoginResponse, type Profile } from '@cms/shared';
 import type { CmsClient } from './client';
 import { CmsError, toCmsError } from './errors';
-import { db, run } from './internal';
+import { callRpc, db, run } from './internal';
 
 /** True when the identifier looks like a phone number: only digits/+/spaces/-/() and ≥10 digits. */
 export function isPhoneIdentifier(identifier: string): boolean {
@@ -25,6 +25,9 @@ export function normalizePhone(input: string): string {
   if (digits.length === 12 && digits.startsWith('91')) return `+${digits}`;
   return `+${digits}`;
 }
+
+/** Shown when phone-login (5 failures / 15 min lockout) or GoTrue answers 429. */
+export const TOO_MANY_ATTEMPTS_MESSAGE = 'Too many attempts. Try again in 15 minutes.';
 
 async function readFunctionError(error: unknown): Promise<{ status?: number; body?: unknown }> {
   const ctx = (error as { context?: unknown }).context;
@@ -61,7 +64,7 @@ export async function signIn(client: CmsClient, identifier: string, password: st
       if (status === 401 || status === 400 || status === 404) {
         throw new CmsError('AUTH', 'Invalid mobile number or password.', { detail: 'INVALID_CREDENTIALS', sqlState: String(status) });
       }
-      if (status === 429) throw new CmsError('AUTH', 'Too many sign-in attempts. Please wait and try again.', { sqlState: '429' });
+      if (status === 429) throw new CmsError('AUTH', TOO_MANY_ATTEMPTS_MESSAGE, { detail: 'TOO_MANY_ATTEMPTS', sqlState: '429' });
       throw toCmsError(res.error);
     }
     const tokens = res.data as Partial<PhoneLoginResponse> | null;
@@ -78,7 +81,12 @@ export async function signIn(client: CmsClient, identifier: string, password: st
   }
 
   const { data, error } = await client.auth.signInWithPassword({ email: id.toLowerCase(), password });
-  if (error) throw toCmsError(error);
+  if (error) {
+    if ((error as { status?: number }).status === 429) {
+      throw new CmsError('AUTH', TOO_MANY_ATTEMPTS_MESSAGE, { detail: 'TOO_MANY_ATTEMPTS', sqlState: '429', cause: error });
+    }
+    throw toCmsError(error);
+  }
   if (!data.session) throw new CmsError('AUTH', 'Sign-in failed. Please try again.');
   return data.session;
 }
@@ -95,10 +103,61 @@ export async function sendPasswordReset(client: CmsClient, email: string, redire
   if (error) throw toCmsError(error);
 }
 
+/**
+ * Sets a new password for the current session WITHOUT re-checking the old one.
+ * Use only for the password-reset (recovery link) flow; signed-in users should call `changePassword`.
+ */
 export async function updatePassword(client: CmsClient, newPassword: string): Promise<void> {
   if (newPassword.length < 8) throw new CmsError('VALIDATION', 'Password must be at least 8 characters.');
   const { error } = await client.auth.updateUser({ password: newPassword });
   if (error) throw toCmsError(error);
+}
+
+/**
+ * Signed-in password change. Re-authenticates with `signInWithPassword` (current user's email + currentPassword)
+ * before calling `updateUser`, so a stolen/unattended session cannot silently change the password.
+ * Wrong current password → CmsError AUTH "Current password is incorrect".
+ */
+export async function changePassword(client: CmsClient, currentPassword: string, newPassword: string): Promise<void> {
+  if (!currentPassword) throw new CmsError('VALIDATION', 'Enter your current password.');
+  if (newPassword.length < 8) throw new CmsError('VALIDATION', 'Password must be at least 8 characters.');
+  const session = await getSession(client);
+  if (!session) throw new CmsError('AUTH', 'You are not signed in.');
+  const email = session.user.email;
+  if (!email) {
+    throw new CmsError('AUTH', 'This account has no email address, so the current password cannot be verified.', {
+      detail: 'changePassword requires an email identity',
+    });
+  }
+
+  let verify: { data: unknown; error: unknown };
+  try {
+    verify = await client.auth.signInWithPassword({ email, password: currentPassword });
+  } catch (e) {
+    throw toCmsError(e);
+  }
+  if (verify.error) {
+    const err = toCmsError(verify.error);
+    if (err.code === 'NETWORK') throw err;
+    if ((verify.error as { status?: number }).status === 429) {
+      throw new CmsError('AUTH', TOO_MANY_ATTEMPTS_MESSAGE, { detail: 'TOO_MANY_ATTEMPTS', sqlState: '429', cause: verify.error });
+    }
+    throw new CmsError('AUTH', 'Current password is incorrect', { detail: err.detail, sqlState: err.sqlState, cause: verify.error });
+  }
+
+  const { error } = await client.auth.updateUser({ password: newPassword });
+  if (error) throw toCmsError(error);
+}
+
+/**
+ * rpc set_profile_phone — sets (or clears, with null/'') the signed-in advocate's mobile number used by phone login.
+ * The DB normalises to E.164 (+91 assumed for 10 digits) and returns the stored value.
+ * Errors: VALIDATION (not a valid number), DUPLICATE (number used by another account).
+ */
+export async function setProfilePhone(client: CmsClient, phone: string | null): Promise<string | null> {
+  const value = phone?.trim() ? phone.trim() : null;
+  const stored = await callRpc(client, 'set_profile_phone', { p_phone: value });
+  return stored ?? null;
 }
 
 /** Locally stored session (no network). null when signed out. */

@@ -143,8 +143,50 @@ export async function registerUploadedDocument(client: CmsClient, p: RegisterDoc
 }
 
 /**
- * Validate → upload to STORAGE_BUCKET → rpc register_document.
- * If registration fails the uploaded object is removed so no orphan files remain.
+ * rpc register_document for an object that is already in storage, with safe cleanup:
+ *  - definitive server error (any CmsError code other than NETWORK) → the object is removed, the error rethrown;
+ *  - NETWORK error (the RPC may or may not have committed) → case_documents is looked up by storage_path:
+ *      row exists → its id is returned as success; no row → the object is removed and the error rethrown;
+ *      lookup also fails → the object is left in place (the purge-trash orphan sweep removes it after 24 h)
+ *      and the original error rethrown.
+ * Use this after uploading yourself (e.g. XHR / expo-file-system with real progress).
+ */
+export async function finalizeUploadedDocument(client: CmsClient, p: RegisterDocumentParams): Promise<string> {
+  const bucket = client.storage.from(STORAGE_BUCKET);
+  const removeObject = async () => {
+    try {
+      await bucket.remove([p.storagePath]);
+    } catch {
+      /* best effort; the orphan sweep is the backstop */
+    }
+  };
+  try {
+    return await registerUploadedDocument(client, p);
+  } catch (e) {
+    const err = toCmsError(e);
+    if (err.code !== 'NETWORK') {
+      await removeObject();
+      throw err;
+    }
+    let existingId: string | null;
+    try {
+      const { data } = await run<{ id: string } | null>(
+        db(client).from('case_documents').select('id').eq('storage_path', p.storagePath).maybeSingle(),
+      );
+      existingId = data?.id ?? null;
+    } catch {
+      throw err; // still unreachable: keep the object, the orphan sweep will collect it if it stays unregistered
+    }
+    if (existingId) return existingId;
+    await removeObject();
+    throw err;
+  }
+}
+
+/**
+ * Validate → upload to STORAGE_BUCKET → rpc register_document (via `finalizeUploadedDocument`).
+ * A definitive registration failure removes the uploaded object so no orphan files remain; a network failure
+ * first checks whether the registration actually committed.
  */
 export async function uploadDocument(client: CmsClient, params: UploadDocumentParams): Promise<UploadDocumentResult> {
   const fileName = params.fileName.trim();
@@ -166,17 +208,14 @@ export async function uploadDocument(client: CmsClient, params: UploadDocumentPa
     throw err.code === 'NETWORK' ? err : new CmsError('STORAGE', 'Upload failed. Please try again.', { detail: err.detail, cause: up.error });
   }
 
-  let documentId: string;
-  try {
-    documentId = await registerUploadedDocument(client, { caseId: params.caseId, categoryId: params.categoryId, fileName, storagePath, mimeType, sizeBytes });
-  } catch (e) {
-    try {
-      await bucket.remove([storagePath]);
-    } catch {
-      /* best effort; purge job is the backstop */
-    }
-    throw toCmsError(e);
-  }
+  const documentId = await finalizeUploadedDocument(client, {
+    caseId: params.caseId,
+    categoryId: params.categoryId,
+    fileName,
+    storagePath,
+    mimeType,
+    sizeBytes,
+  });
   params.onProgress?.(1);
   return { documentId, storagePath, mimeType, sizeBytes };
 }

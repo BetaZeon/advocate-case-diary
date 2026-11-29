@@ -15,10 +15,17 @@ import {
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { ALLOWED_UPLOAD_MIME, MAX_UPLOAD_BYTES, TRASH_RETENTION_DAYS, formatBytes, formatDateTime } from '@cms/shared';
+import { useQueryClient } from '@tanstack/react-query';
+import { ALLOWED_UPLOAD_MIME, MAX_UPLOAD_BYTES, STORAGE_BUCKET, TRASH_RETENTION_DAYS, formatBytes, formatDateTime } from '@cms/shared';
 import {
+  CmsError,
+  buildStoragePath,
+  finalizeUploadedDocument,
   getSignedUrl,
+  invalidateDocumentRelated,
   isCmsError,
+  toCmsError,
+  type CmsClient,
   useCategories,
   useCmsClient,
   useCreateCategory,
@@ -27,7 +34,6 @@ import {
   useRestoreDocument,
   useSignedUrl,
   useUpdateDocument,
-  useUploadDocument,
   validateUpload,
   type CaseDocumentWithCategory,
 } from '@cms/api';
@@ -41,6 +47,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { EmptyState, ErrorState, LoadingBlock } from './states';
 import { cn } from '@/lib/utils';
+import { SUPABASE_ANON_KEY, SUPABASE_URL } from '@/lib/env';
+import { uploadWithProgress } from '@/lib/upload-xhr';
 
 const ACCEPT = Object.keys(ALLOWED_UPLOAD_MIME)
   .map((e) => `.${e}`)
@@ -51,7 +59,45 @@ interface UploadItem {
   key: string;
   file: File;
   state: UploadState;
+  /** 0..1 bytes sent (real XHR upload progress). */
+  progress?: number;
   error?: string;
+}
+
+/**
+ * Validate → XHR upload straight to Storage (real progress) → register_document with safe cleanup
+ * (finalizeUploadedDocument). Same storage path scheme as @cms/api uploadDocument.
+ */
+async function uploadFileWithProgress(
+  client: CmsClient,
+  p: { caseId: string; categoryId: string; file: File; onProgress: (fraction: number) => void },
+): Promise<string> {
+  const fileName = p.file.name.trim();
+  const mimeType = validateUpload(fileName, p.file.size, p.file.type || undefined);
+  const { data, error } = await client.auth.getSession();
+  if (error) throw toCmsError(error);
+  const session = data.session;
+  if (!session) throw new CmsError('AUTH', 'You are not signed in.');
+  const storagePath = buildStoragePath(session.user.id, p.caseId, fileName);
+  p.onProgress(0);
+  await uploadWithProgress({
+    supabaseUrl: SUPABASE_URL,
+    anonKey: SUPABASE_ANON_KEY,
+    accessToken: session.access_token,
+    bucket: STORAGE_BUCKET,
+    path: storagePath,
+    body: p.file,
+    contentType: mimeType,
+    onProgress: p.onProgress,
+  });
+  return finalizeUploadedDocument(client, {
+    caseId: p.caseId,
+    categoryId: p.categoryId,
+    fileName,
+    storagePath,
+    mimeType,
+    sizeBytes: p.file.size,
+  });
 }
 
 function isPreviewable(mime: string) {
@@ -102,7 +148,8 @@ function CategoryDialog({ open, onOpenChange, onCreated }: { open: boolean; onOp
 
 function UploadPanel({ caseId }: { caseId: string }) {
   const categories = useCategories();
-  const upload = useUploadDocument();
+  const client = useCmsClient();
+  const qc = useQueryClient();
   const [categoryId, setCategoryId] = useState('');
   const [items, setItems] = useState<UploadItem[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -132,19 +179,24 @@ function UploadPanel({ caseId }: { caseId: string }) {
       setItems((list) => [...batch, ...list.filter((i) => i.state !== 'done')]);
       let ok = 0;
       for (const item of batch.filter((b) => b.state === 'queued')) {
-        patch(item.key, { state: 'uploading' });
+        patch(item.key, { state: 'uploading', progress: 0 });
         try {
-          await upload.mutateAsync({ caseId, categoryId, fileName: item.file.name, mimeType: item.file.type || undefined, body: item.file });
-          patch(item.key, { state: 'done' });
+          await uploadFileWithProgress(client, {
+            caseId,
+            categoryId,
+            file: item.file,
+            onProgress: (f) => patch(item.key, { progress: f }),
+          });
+          patch(item.key, { state: 'done', progress: 1 });
           ok++;
         } catch (e) {
           patch(item.key, { state: 'error', error: isCmsError(e) || e instanceof Error ? e.message : 'Upload failed' });
         }
       }
+      if (batch.some((b) => b.state === 'queued')) await invalidateDocumentRelated(qc, caseId);
       if (ok > 0) toast.success(`${ok} file${ok > 1 ? 's' : ''} uploaded`);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [caseId, categoryId],
+    [caseId, categoryId, client, qc],
   );
 
   const onDrop = (e: DragEvent) => {
@@ -236,15 +288,26 @@ function UploadPanel({ caseId }: { caseId: string }) {
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{i.file.name}</p>
                   {i.state === 'uploading' ? (
-                    <div className="mt-1 h-1 w-full overflow-hidden rounded bg-slate-200" role="progressbar" aria-label={`Uploading ${i.file.name}`}>
-                      <div className="h-full w-1/3 animate-pulse bg-primary" />
+                    <div
+                      className="mt-1 h-1.5 w-full overflow-hidden rounded bg-slate-200"
+                      role="progressbar"
+                      aria-label={`Uploading ${i.file.name}`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.round((i.progress ?? 0) * 100)}
+                    >
+                      <div className="h-full bg-primary transition-[width] duration-150" style={{ width: `${Math.round((i.progress ?? 0) * 100)}%` }} />
                     </div>
                   ) : null}
                   {i.error ? <p className="text-xs text-red-700">{i.error}</p> : null}
                 </div>
                 <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(i.file.size)}</span>
                 <span className="w-20 shrink-0 text-right text-xs">
-                  {{ queued: 'Queued', uploading: 'Uploading…', done: 'Uploaded', error: 'Failed' }[i.state]}
+                  {i.state === 'uploading'
+                    ? (i.progress ?? 0) >= 1
+                      ? 'Saving…'
+                      : `${Math.round((i.progress ?? 0) * 100)}%`
+                    : { queued: 'Queued', done: 'Uploaded', error: 'Failed' }[i.state]}
                 </span>
               </li>
             ))}

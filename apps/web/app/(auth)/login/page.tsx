@@ -11,17 +11,14 @@ import { LogIn } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Field } from '@/components/ui/field';
+import { safeNext } from '@/lib/safe-next';
 
 type LoginValues = z.input<typeof loginSchema>;
-
-function safeNext(next: string | null): string {
-  return next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard';
-}
 
 function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const next = safeNext(params.get('next'));
+  const next = safeNext(params.get('next'), typeof window === 'undefined' ? 'http://localhost' : window.location.origin);
   const { session, isLoading } = useSession();
   const signIn = useSignIn();
   const form = useForm<LoginValues>({ resolver: zodResolver(loginSchema), defaultValues: { identifier: '', password: '' } });

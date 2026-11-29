@@ -8,6 +8,7 @@ import {
   CLOSE_REASON,
   CONFIRM_ACTIONS,
   LABELS,
+  assignOtherSchema,
   type ArchiveReason,
   type CaseAction,
   type CloseReason,
@@ -65,9 +66,12 @@ function ActionForm({ caseId, caseLabel, action, onOpenChange, onDone }: ActionD
   const [remarks, setRemarks] = useState('');
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
+  const [remarksError, setRemarksError] = useState<string | null>(null);
   const mutation = useCaseAction();
 
   const label = ACTION_LABELS[action];
+  // BRD §9 Option B: the reason is mandatory when the company assigns the case to another advocate
+  const remarksRequired = action === 'assign_to_other_advocate';
   const needsConfirm = CONFIRM_ACTIONS.has(action);
   const isCourier = COURIER_ACTIONS.has(action);
   const isDated = DATED_ACTIONS.has(action);
@@ -93,7 +97,7 @@ function ActionForm({ caseId, caseLabel, action, onOpenChange, onDone }: ActionD
       case 'transfer_to_allocated':
         return { caseId, action, input: { remarks: text(remarks) } };
       case 'assign_to_other_advocate':
-        return { caseId, action, input: { reason: text(remarks) } };
+        return { caseId, action, input: { reason: remarks.trim() } };
       case 'archive_case':
         if (!reason) return null;
         return { caseId, action, input: { reason: reason as ArchiveReason, note: text(remarks) } };
@@ -111,6 +115,13 @@ function ActionForm({ caseId, caseLabel, action, onOpenChange, onDone }: ActionD
       setReasonError('Select a reason');
       return;
     }
+    if (remarksRequired) {
+      const r = assignOtherSchema.safeParse({ reason: remarks });
+      if (!r.success) {
+        setRemarksError(r.error.issues[0]?.message ?? 'Enter the reason');
+        return;
+      }
+    }
     const vars = buildVars();
     if (!vars) return;
     mutation.mutate(vars, {
@@ -124,7 +135,7 @@ function ActionForm({ caseId, caseLabel, action, onOpenChange, onDone }: ActionD
   };
 
   const remarksLabel =
-    action === 'assign_to_other_advocate' ? 'Reason / remarks' : action === 'archive_case' || action === 'close_case' || action === 'restore_case' ? 'Note' : 'Remarks';
+    action === 'assign_to_other_advocate' ? 'Reason for reassignment' : action === 'archive_case' || action === 'close_case' || action === 'restore_case' ? 'Note' : 'Remarks';
 
   return (
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
@@ -177,8 +188,19 @@ function ActionForm({ caseId, caseLabel, action, onOpenChange, onDone }: ActionD
               </Field>
             </div>
           ) : null}
-          <Field id="action-remarks" label={remarksLabel}>
-            {(p) => <Textarea {...p} value={remarks} onChange={(e) => setRemarks(e.target.value)} maxLength={1000} rows={3} />}
+          <Field id="action-remarks" label={remarksLabel} required={remarksRequired} error={remarksError ?? undefined}>
+            {(p) => (
+              <Textarea
+                {...p}
+                value={remarks}
+                onChange={(e) => {
+                  setRemarks(e.target.value);
+                  setRemarksError(null);
+                }}
+                maxLength={1000}
+                rows={3}
+              />
+            )}
           </Field>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

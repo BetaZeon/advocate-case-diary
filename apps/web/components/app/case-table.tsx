@@ -31,6 +31,8 @@ const SORTABLE = new Set<string>([
   'last_updated_at',
   'days_pending',
   'lifecycle',
+  'jawabdawa_sent_at',
+  'registration_sent_at',
 ]);
 
 export function CaseTable({
@@ -102,6 +104,20 @@ export function CaseTable({
       { id: 'company_name', header: 'Company', cell: ({ row }) => <span className="line-clamp-2 min-w-32 max-w-44 text-xs">{row.original.company_name}</span> },
       { id: 'appointment_date', header: 'Appointment', cell: ({ row }) => <span className="whitespace-nowrap">{formatDate(row.original.appointment_date)}</span> },
     ];
+    if (queue === 'jawabdawa_pending') {
+      cols.push({
+        id: 'jawabdawa_sent_at',
+        header: 'Sent to Company On',
+        cell: ({ row }) => <span className="whitespace-nowrap">{formatDate(row.original.jawabdawa_sent_at)}</span>,
+      });
+    }
+    if (queue === 'registration_pending') {
+      cols.push({
+        id: 'registration_sent_at',
+        header: 'Date Sent',
+        cell: ({ row }) => <span className="whitespace-nowrap">{formatDate(row.original.registration_sent_at)}</span>,
+      });
+    }
     if (ageing) {
       cols.push({
         id: 'days_pending',

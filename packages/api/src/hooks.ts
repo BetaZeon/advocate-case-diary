@@ -189,8 +189,28 @@ export function useSendPasswordReset(options?: CmsMutationOptions<void, { email:
   return useCmsMutation((c, v: { email: string; redirectTo?: string }) => auth.sendPasswordReset(c, v.email, v.redirectTo), null, options);
 }
 
+/** Reset-link (recovery) flow only. Signed-in users: `useChangePassword`. */
 export function useUpdatePassword(options?: CmsMutationOptions<void, string>) {
   return useCmsMutation((c, pw: string) => auth.updatePassword(c, pw), null, options);
+}
+
+export interface ChangePasswordVars {
+  currentPassword: string;
+  newPassword: string;
+}
+
+/** Re-verifies the current password, then sets the new one. */
+export function useChangePassword(options?: CmsMutationOptions<void, ChangePasswordVars>) {
+  return useCmsMutation((c, v: ChangePasswordVars) => auth.changePassword(c, v.currentPassword, v.newPassword), null, options);
+}
+
+/** rpc set_profile_phone; refreshes the cached profile. Pass null/'' to clear the number. */
+export function useSetProfilePhone(options?: CmsMutationOptions<string | null, string | null>) {
+  return useCmsMutation(
+    (c, phone: string | null) => auth.setProfilePhone(c, phone),
+    (qc) => qc.invalidateQueries({ queryKey: queryKeys.auth.profile() }),
+    options,
+  );
 }
 
 // ---------------------------------------------------------------- dashboard
@@ -243,11 +263,13 @@ export function useCreateCase(options?: CmsMutationOptions<CreateCaseResult, cas
 export interface UpdateCaseVars {
   caseId: string;
   patch: cases.CaseUpdateInput;
+  /** Resubmit after the advocate confirmed a DUPLICATE warning. */
+  allowDuplicate?: boolean;
 }
 
 export function useUpdateCase(options?: CmsMutationOptions<void, UpdateCaseVars>) {
   return useCmsMutation(
-    (c, v: UpdateCaseVars) => cases.updateCase(c, v.caseId, v.patch),
+    (c, v: UpdateCaseVars) => cases.updateCase(c, v.caseId, v.patch, { allowDuplicate: v.allowDuplicate }),
     async (qc, _d, v) => {
       await Promise.all([invalidateCaseRelated(qc, v.caseId), qc.invalidateQueries({ queryKey: queryKeys.companies.all })]);
     },

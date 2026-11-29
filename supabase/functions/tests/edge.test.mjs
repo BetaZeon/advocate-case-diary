@@ -4,7 +4,7 @@
 //   node --test supabase/functions/tests/*.test.mjs      (or: pnpm test:functions)
 // Override endpoints/keys with SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY.
 // Requires the seed data from supabase/seed.sql (demo + other users). No npm dependencies.
-import { test, describe, before } from 'node:test';
+import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
@@ -64,12 +64,42 @@ async function rpcAs(token, fn, args) {
   return res.json();
 }
 
-function phoneLogin(body) {
+/** Random address in 198.18.0.0/15 (benchmarking range), so tests never share an IP lockout key. */
+function testIp() {
+  return `198.${18 + Math.floor(Math.random() * 2)}.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 254)}`;
+}
+
+/** Lockout keys touched by this run (same normalisation as phone-login); cleared in after(). */
+const usedLoginKeys = new Set();
+function phoneKey(phone) {
+  if (typeof phone !== 'string') return null;
+  let d = phone.replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  else if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  if (d.length === 10) d = `91${d}`;
+  return d.length >= 10 && d.length <= 15 ? `phone:+${d}` : null;
+}
+
+/** Calls phone-login with its own x-forwarded-for (the function keys IP lockouts on the first entry). */
+function phoneLogin(body, ip = testIp()) {
+  usedLoginKeys.add(`ip:${ip}`);
+  const pk = phoneKey(body?.phone);
+  if (pk) usedLoginKeys.add(pk);
   return fetch(`${FN}/phone-login`, {
     method: 'POST',
-    headers: { apikey: ANON, Authorization: `Bearer ${ANON}`, 'Content-Type': 'application/json' },
+    headers: { apikey: ANON, Authorization: `Bearer ${ANON}`, 'Content-Type': 'application/json', 'x-forwarded-for': ip },
     body: JSON.stringify(body),
   });
+}
+
+async function svcRpc(fn, args) {
+  const res = await fetch(`${URL_}/rest/v1/rpc/${fn}`, {
+    method: 'POST',
+    headers: { ...svcHeaders, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+  });
+  assert.equal(res.status, 200, `service rpc ${fn}: ${await res.clone().text()}`);
+  return res.json();
 }
 
 const svcHeaders = { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` };
@@ -112,6 +142,12 @@ let otherToken;
 before(async () => {
   demoToken = await passwordLogin(DEMO);
   otherToken = await passwordLogin(OTHER);
+  // the demo phone collects one deliberate failure per run; start every run unlocked
+  await svcRpc('clear_login_attempts', { p_key: 'phone:+919876543210' });
+});
+// leave no lockout rows behind, so reruns start clean (and the seeded advocate is never locked out)
+after(async () => {
+  for (const k of usedLoginKeys) await svcRpc('clear_login_attempts', { p_key: k });
 });
 
 // ---------- export-report ----------
@@ -318,6 +354,60 @@ describe('phone-login', () => {
     assert.ok(Math.abs(t1 - t0 - (t2 - t1)) < 600, `timing gap ${t1 - t0}ms vs ${t2 - t1}ms`);
   });
 
+  test('5 failures lock a (throwaway, unregistered) phone: 6th attempt → 429 TOO_MANY_ATTEMPTS, also from another IP', async () => {
+    const phone = `9${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}`; // never the seeded advocate
+    assert.notEqual(phone, DEMO.phone);
+    const ip = testIp();
+    const keys = [`phone:+91${phone}`, `ip:${ip}`];
+    try {
+      for (let i = 1; i <= 5; i++) {
+        const res = await phoneLogin({ phone, password: `Wrong-${i}` }, ip);
+        assert.equal(res.status, 401, `attempt ${i}`);
+        assert.deepEqual(await res.json(), { error: 'INVALID_CREDENTIALS' });
+      }
+      const locked = await phoneLogin({ phone, password: 'Whatever123!' }, ip);
+      assert.equal(locked.status, 429);
+      assert.deepEqual(await locked.json(), { error: 'TOO_MANY_ATTEMPTS' });
+      assert.equal(locked.headers.get('retry-after'), '900');
+
+      // the phone key is locked regardless of the caller's IP
+      const otherIp = await phoneLogin({ phone, password: 'Whatever123!' });
+      assert.equal(otherIp.status, 429);
+      await otherIp.body?.cancel();
+
+      // the IP key is locked too: a different (unknown) phone from the same IP is refused without a password check
+      const sameIp = await phoneLogin({ phone: `8${phone.slice(1)}`, password: 'Whatever123!' }, ip);
+      assert.equal(sameIp.status, 429);
+      await sameIp.body?.cancel();
+    } finally {
+      for (const k of [...keys, `phone:+918${phone.slice(1)}`]) await svcRpc('clear_login_attempts', { p_key: k });
+    }
+    // after clearing, the number is back to plain 401s
+    const after = await phoneLogin({ phone, password: 'Wrong-again' }, ip);
+    assert.equal(after.status, 401);
+    await after.body?.cancel();
+    for (const k of keys) await svcRpc('clear_login_attempts', { p_key: k });
+  });
+
+  test('lockout RPCs are service-role only', async () => {
+    for (const token of [ANON, demoToken]) {
+      for (const [fn, args] of [
+        ['is_login_locked', { p_key: 'phone:+919876543210' }],
+        ['record_login_attempt', { p_key: 'phone:+919876543210', p_success: true }],
+        ['clear_login_attempts', { p_key: 'phone:+919876543210' }],
+        ['list_orphan_storage_objects', {}],
+      ]) {
+        const res = await fetch(`${URL_}/rest/v1/rpc/${fn}`, {
+          method: 'POST',
+          headers: { apikey: ANON, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(args),
+        });
+        assert.ok(res.status === 401 || res.status === 403 || res.status === 404, `${fn} → ${res.status}`);
+        await res.body?.cancel();
+      }
+    }
+  });
+
   test('401 INVALID_CREDENTIALS on malformed input', async () => {
     for (const body of [{}, { phone: 'abc', password: 'x' }, { phone: DEMO.phone }]) {
       const res = await phoneLogin(body);
@@ -396,6 +486,7 @@ describe('purge-trash', () => {
     const j = await res.json();
     assert.equal(res.status, 200, JSON.stringify(j));
     assert.ok(j.purged >= 1, `purged ${j.purged}`);
+    assert.equal(typeof j.orphans_removed, 'number');
     assert.deepEqual(j.storage_errors, []);
 
     assert.deepEqual(await q(`case_documents?select=id&id=eq.${expired.id}`), [], 'expired row deleted');
@@ -410,5 +501,76 @@ describe('purge-trash', () => {
       headers: { ...svcHeaders, 'Content-Type': 'application/json' },
       body: JSON.stringify({ prefixes: [recent.path] }),
     });
+  });
+
+  test('orphan sweep: removes unregistered objects past the minimum age, keeps registered and young ones', async () => {
+    const q = async (path) => {
+      const r = await fetch(`${URL_}/rest/v1/${path}`, { headers: svcHeaders });
+      assert.equal(r.status, 200, await r.clone().text());
+      return r.json();
+    };
+    const [kase] = await q('cases?select=id,owner_id&owner_id=eq.11111111-1111-4111-8111-111111111111&limit=1');
+    const [cat] = await q('document_categories?select=id&owner_id=is.null&limit=1');
+    const upload = async (name) => {
+      const path = `${kase.owner_id}/${kase.id}/${randomUUID()}-${name}`;
+      const up = await fetch(`${URL_}/storage/v1/object/case-documents/${path}`, {
+        method: 'POST',
+        headers: { ...svcHeaders, 'Content-Type': 'application/pdf' },
+        body: '%PDF-1.4\n% orphan sweep test object\n%%EOF\n',
+      });
+      assert.equal(up.status, 200, `upload: ${await up.clone().text()}`);
+      return path;
+    };
+    const objectStatus = async (path) => {
+      const r = await fetch(`${URL_}/storage/v1/object/authenticated/case-documents/${path}`, { headers: svcHeaders });
+      await r.arrayBuffer();
+      return r.status;
+    };
+
+    const orphan = await upload('orphan-test.pdf');
+    const registered = await upload('registered-test.pdf');
+    const ins = await fetch(`${URL_}/rest/v1/case_documents`, {
+      method: 'POST',
+      headers: { ...svcHeaders, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+      body: JSON.stringify({
+        owner_id: kase.owner_id,
+        case_id: kase.id,
+        category_id: cat.id,
+        file_name: 'registered-test.pdf',
+        storage_path: registered,
+        mime_type: 'application/pdf',
+        size_bytes: 40,
+      }),
+    });
+    assert.equal(ins.status, 201, await ins.clone().text());
+    const [row] = await ins.json();
+
+    try {
+      // default minimum age (24 h): a fresh orphan is left alone (its upload may still be registering)
+      let res = await callPurge(SERVICE);
+      let j = await res.json();
+      assert.equal(res.status, 200, JSON.stringify(j));
+      assert.equal(await objectStatus(orphan), 200, 'young orphan kept with the default age');
+
+      res = await fetch(`${FN}/purge-trash`, {
+        method: 'POST',
+        headers: { apikey: ANON, Authorization: `Bearer ${SERVICE}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orphan_min_age_seconds: 0 }),
+      });
+      j = await res.json();
+      assert.equal(res.status, 200, JSON.stringify(j));
+      assert.deepEqual(Object.keys(j).sort(), ['orphans_removed', 'purged', 'storage_errors']);
+      assert.ok(j.orphans_removed >= 1, `orphans_removed ${j.orphans_removed}`);
+      assert.deepEqual(j.storage_errors, []);
+      assert.notEqual(await objectStatus(orphan), 200, 'orphan object removed');
+      assert.equal(await objectStatus(registered), 200, 'registered object kept');
+    } finally {
+      await fetch(`${URL_}/rest/v1/case_documents?id=eq.${row.id}`, { method: 'DELETE', headers: svcHeaders });
+      await fetch(`${URL_}/storage/v1/object/case-documents`, {
+        method: 'DELETE',
+        headers: { ...svcHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prefixes: [registered, orphan] }),
+      });
+    }
   });
 });

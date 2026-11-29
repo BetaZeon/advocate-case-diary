@@ -6,6 +6,12 @@ const PDF = Buffer.from(
 );
 
 test('upload a PDF, delete it to trash and restore it', async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as unknown as { __csp: string[] }).__csp = [];
+    document.addEventListener('securitypolicyviolation', (e) => {
+      (window as unknown as { __csp: string[] }).__csp.push(`${e.violatedDirective} ${e.blockedURI}`);
+    });
+  });
   const company = `E2E Docs Co ${uid()}`;
   await createCompany(page, company);
   const { id } = await createCase(page, { title: `E2E Docs ${uid()}`, claimant: 'Doc Claimant', company });
@@ -22,6 +28,7 @@ test('upload a PDF, delete it to trash and restore it', async ({ page }) => {
   await expect(page.getByText(/File type not allowed/)).toBeVisible();
 
   await page.getByTestId('file-input').setInputFiles({ name: fileName, mimeType: 'application/pdf', buffer: PDF });
+  await expect(page.getByRole('list', { name: 'Upload progress' }).getByText('Uploaded')).toBeVisible();
   const docRow = page.locator(`tr[data-doc-name="${fileName}"]`);
   await expect(docRow).toBeVisible();
   await expect(docRow.getByText('FIR', { exact: true })).toBeVisible();
@@ -29,6 +36,9 @@ test('upload a PDF, delete it to trash and restore it', async ({ page }) => {
   // preview opens a signed-URL iframe
   await docRow.getByRole('button', { name: `Preview ${fileName}` }).click();
   await expect(page.getByTitle(`Preview of ${fileName}`)).toBeVisible();
+  // the signed-URL preview (frame-src / connect-src) is allowed by the CSP
+  await page.waitForTimeout(1_000);
+  expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
   await page.keyboard.press('Escape');
 
   await docRow.getByRole('button', { name: `Delete ${fileName}` }).click();

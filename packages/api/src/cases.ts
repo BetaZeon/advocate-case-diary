@@ -77,8 +77,9 @@ export async function listQueue(client: CmsClient, queue: QueueName, params: Cas
   if (f.registration_status) q = q.eq('registration_status', f.registration_status);
   if (f.appointment_from) q = q.gte('appointment_date', f.appointment_from);
   if (f.appointment_to) q = q.lte('appointment_date', f.appointment_to);
-  if (f.created_from) q = q.gte('created_at', f.created_from);
-  if (f.created_to) q = q.lt('created_at', nextDay(f.created_to));
+  // created_at filters are IST calendar dates (same as search_cases)
+  if (f.created_from) q = q.gte('created_at', `${f.created_from}T00:00:00+05:30`);
+  if (f.created_to) q = q.lt('created_at', `${nextDay(f.created_to)}T00:00:00+05:30`);
 
   const s = params.search ? sanitizeSearch(params.search) : '';
   if (s) q = q.or(SEARCH_COLUMNS.map((c) => `${c}.ilike.%${s}%`).join(','));
@@ -164,12 +165,32 @@ export async function createCase(client: CmsClient, input: CreateCaseInput): Pro
   });
 }
 
-/** Partial update of case fields via rpc `update_case` (lifecycle/status columns are ignored by the DB). */
-export async function updateCase(client: CmsClient, caseId: string, patch: CaseUpdateInput): Promise<void> {
+export interface UpdateCaseOptions {
+  /** Save even if the new company / appointment ref. no. / claim number duplicates another case. Default false. */
+  allowDuplicate?: boolean;
+}
+
+/**
+ * Partial update of case fields via rpc `update_case` (lifecycle/status columns are ignored by the DB).
+ * If the patch changes company_id / appointment_ref_no / claim_number into a duplicate of another case, the DB raises
+ * CmsError code DUPLICATE (detail = the matching case codes, comma separated). Show them to the advocate and, if they
+ * confirm, call again with `{ allowDuplicate: true }`.
+ */
+export async function updateCase(client: CmsClient, caseId: string, patch: CaseUpdateInput, opts: UpdateCaseOptions = {}): Promise<void> {
   const parsed = parseOrThrow(caseUpdateSchema, patch) as Record<string, unknown>;
   const clean = Object.fromEntries(Object.entries(parsed).filter(([k, v]) => k in patch && v !== undefined));
   if (Object.keys(clean).length === 0) return;
-  await callRpc(client, 'update_case', { p_case_id: caseId, p_patch: clean });
+  await callRpc(client, 'update_case', {
+    p_case_id: caseId,
+    p_patch: clean,
+    ...(opts.allowDuplicate ? { p_allow_duplicate: true } : {}),
+  });
+}
+
+/** Case codes from a DUPLICATE CmsError raised by `updateCase` (e.g. ['CMS-2026-00012']). */
+export function duplicateCaseCodes(err: { code?: string; detail?: string } | null | undefined): string[] {
+  if (!err || err.code !== 'DUPLICATE' || !err.detail) return [];
+  return err.detail.match(/CMS-\d{4}-\d+/g) ?? [];
 }
 
 // ---------------------------------------------------------------- workflow actions

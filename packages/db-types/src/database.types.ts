@@ -587,6 +587,9 @@ isOneToOne: false
 "assign_to_other_advocate":
 { Args: { "p_case_id": string,"p_reason"?: string }; Returns: undefined
                            },
+"clear_login_attempts":
+{ Args: { "p_key": string }; Returns: number
+                           },
 "close_case":
 { Args: { "p_case_id": string,"p_note"?: string,"p_reason": Database["public"]['Enums']["close_reason"] }; Returns: undefined
                            },
@@ -601,6 +604,12 @@ isOneToOne: false
                            },
 "get_report":
 { Args: { "p_company_id"?: string,"p_from"?: string,"p_report": string,"p_to"?: string }; Returns: Json
+                           },
+"is_login_locked":
+{ Args: { "p_key": string }; Returns: boolean
+                           },
+"list_orphan_storage_objects":
+{ Args: { "p_older_than"?: string }; Returns: string[]
                            },
 "mark_all_notifications_read":
 { Args: Record<PropertyKey, never>; Returns: number
@@ -626,6 +635,9 @@ isOneToOne: false
 "purge_expired_documents":
 { Args: Record<PropertyKey, never>; Returns: string[]
                            },
+"record_login_attempt":
+{ Args: { "p_key": string,"p_success": boolean }; Returns: undefined
+                           },
 "register_document":
 { Args: { "p_case_id": string,"p_category_id": string,"p_file_name": string,"p_mime_type": string,"p_size_bytes": number,"p_storage_path": string }; Returns: string
                            },
@@ -643,6 +655,9 @@ isOneToOne: false
 "send_for_registration":
 { Args: { "p_at"?: string,"p_case_id": string,"p_remarks"?: string }; Returns: undefined
                            },
+"set_profile_phone":
+{ Args: { "p_phone": string }; Returns: string
+                           },
 "soft_delete_document":
 { Args: { "p_document_id": string }; Returns: undefined
                            },
@@ -650,7 +665,7 @@ isOneToOne: false
 { Args: { "p_case_id": string,"p_remarks"?: string }; Returns: undefined
                            },
 "update_case":
-{ Args: { "p_case_id": string,"p_patch": Json }; Returns: undefined
+{ Args: { "p_allow_duplicate"?: boolean,"p_case_id": string,"p_patch": Json }; Returns: undefined
                            },
 "update_document":
 { Args: { "p_category_id"?: string,"p_document_id": string,"p_file_name"?: string }; Returns: undefined

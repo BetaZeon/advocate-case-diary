@@ -40,6 +40,7 @@ test('Jawabdawa prepared → sent → received moves through the queues', async 
   await rowAction(page, title, 'Mark as Sent to Company', { courier: 'India Post' });
   await expectInQueue(page, 'jawabdawa_to_send', title, false);
   await expectInQueue(page, 'jawabdawa_pending', title, true);
+  await expect(page.getByRole('columnheader', { name: 'Sent to Company On' })).toBeVisible();
 
   await rowAction(page, title, 'Jawabdawa Received');
   await expectInQueue(page, 'jawabdawa_pending', title, false);
@@ -59,6 +60,7 @@ test('registration flow: Registration Pending → Registered Case Received → T
   await expectInQueue(page, 'my_allocated', title, false);
   await expectInQueue(page, 'vakalatnama_pending', title, false);
   await expectInQueue(page, 'registration_pending', title, true);
+  await expect(page.getByRole('columnheader', { name: 'Date Sent' })).toBeVisible();
 
   await rowAction(page, title, 'Registered Case Received');
   await openQueue(page, 'registration_pending', title);
@@ -77,11 +79,19 @@ test('Assigned to Another Advocate → Archived → Restore', async ({ page }) =
   await openQueue(page, 'registration_pending', title);
   await rowAction(page, title, 'Registered Case Received');
   await openQueue(page, 'registration_pending', title);
-  await rowAction(page, title, 'Assigned to Another Advocate');
+  // the reason is mandatory (BRD §9 Option B)
+  await queueRow(page, title).getByRole('button', { name: 'Assigned to Another Advocate' }).click();
+  const assignDialog = page.getByRole('dialog');
+  await assignDialog.getByRole('button', { name: 'Confirm' }).click();
+  await expect(assignDialog.getByText(/Enter the reason/)).toBeVisible();
+  await submitActionDialog(page, { assignReason: 'Company assigned it to its regional panel advocate' });
 
   await expectInQueue(page, 'registration_pending', title, false);
   await expectInQueue(page, 'archived', title, true);
   await expect(queueRow(page, title).getByText('Assigned to Another Advocate')).toBeVisible();
+  await page.goto(`/cases/${id}?tab=activity`);
+  await expect(page.getByText(/regional panel advocate/).first()).toBeVisible();
+  await openQueue(page, 'archived', title);
 
   await rowAction(page, title, 'Restore Case');
   await expectInQueue(page, 'archived', title, false);
@@ -111,6 +121,24 @@ test('duplicate claim number shows a warning and can be overridden', async ({ pa
   await dialog.getByRole('button', { name: 'Create anyway' }).click();
   await page.waitForURL(/\/cases\/[0-9a-f-]{36}$/);
   await expect(page.getByRole('heading', { name: second })).toBeVisible();
+});
+
+test('editing a case into a duplicate claim number warns, then saves with "Save anyway"', async ({ page }) => {
+  const claim = `CLM-${uid()}`;
+  const { code: firstCode } = await createCase(page, { title: `E2E EditDup A ${uid()}`, claimant: 'Dup Claimant', company: COMPANY, claimNumber: claim });
+  const second = `E2E EditDup B ${uid()}`;
+  const { id } = await createCase(page, { title: second, claimant: 'Dup Claimant', company: COMPANY, claimNumber: `CLM-${uid()}` });
+
+  await page.goto(`/cases/${id}/edit`);
+  await page.getByLabel('Claim number', { exact: true }).fill(claim.toLowerCase());
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Possible duplicate case')).toBeVisible();
+  await expect(dialog.getByText(firstCode)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Save anyway' }).click();
+  await page.waitForURL(new RegExp(`/cases/${id}$`));
+  await page.getByRole('tab', { name: 'Activity' }).click();
+  await expect(page.getByText(/Case details updated: claim_number/)).toBeVisible();
 });
 
 test('required fields show field-level errors', async ({ page }) => {

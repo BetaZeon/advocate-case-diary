@@ -1,7 +1,7 @@
 -- create_case / update_case: validation, inactive company, duplicates, registration-at-creation, logging.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(38);
+select plan(45);
 
 insert into auth.users (id, email, aud, role) values
   ('aaaaaaaa-0000-4000-8000-0000000000c1', 'cc-a@test.local', 'authenticated', 'authenticated');
@@ -115,8 +115,27 @@ select throws_like(format($$select public.update_case(%L, '{"company_id":"aaaaaa
   'COMPANY_INACTIVE:%', 'update_case rejects move to inactive company');
 select throws_like(format($$select public.update_case(%L, '{"claimant_name":""}')$$, current_setting('t.c1')),
   'VALIDATION:%', 'update_case rejects clearing a mandatory field');
-select lives_ok(format($$select public.update_case(%L, '{"company_id":"aaaaaaaa-c000-4000-8000-0000000000c2"}')$$, current_setting('t.c1')),
-  'update_case moves case to another active company');
+-- ---------- update_case duplicate check (same rule as create_case) ----------
+select set_config('t.u1', public.create_case(jsonb_build_object(
+  'company_id', 'aaaaaaaa-c000-4000-8000-0000000000c1', 'appointment_ref_no', 'U-1', 'claim_number', 'UC-1',
+  'appointment_date', '2026-03-03', 'case_title', 'Unique case', 'claimant_name', 'Someone'), false, false) ->> 'case_id', true);
+select throws_like(format($$select public.update_case(%L, '{"appointment_ref_no":" ref/001 "}')$$, current_setting('t.u1')),
+  'DUPLICATE: ' || (select case_code from public.cases where id = current_setting('t.c1')::uuid) || '%',
+  'changing appointment_ref_no to an existing one raises DUPLICATE with the matching case codes');
+select is((select appointment_ref_no from public.cases where id = current_setting('t.u1')::uuid), 'U-1', 'rejected duplicate edit is rolled back');
+select throws_like(format($$select public.update_case(%L, '{"claim_number":"clm-77"}')$$, current_setting('t.u1')),
+  'DUPLICATE: %', 'changing claim_number to an existing one raises DUPLICATE');
+select lives_ok(format($$select public.update_case(%L, '{"claim_number":"clm-77"}', true)$$, current_setting('t.u1')),
+  'p_allow_duplicate lets the duplicate edit through');
+select is((select (metadata ->> 'allowed_duplicate')::boolean from public.case_activity
+            where case_id = current_setting('t.u1')::uuid and event_type = 'case_updated'), true, 'allowed duplicate is logged');
+select lives_ok(format($$select public.update_case(%L, '{"case_title":"Override duplicate (edited)"}')$$,
+  (select id from public.cases where case_title = 'Override duplicate')),
+  'editing other fields of an existing duplicate does not raise');
+select throws_like(format($$select public.update_case(%L, '{"company_id":"aaaaaaaa-c000-4000-8000-0000000000c2"}')$$, current_setting('t.c1')),
+  'DUPLICATE: %', 'moving a case into a company with the same ref raises DUPLICATE');
+select lives_ok(format($$select public.update_case(%L, '{"company_id":"aaaaaaaa-c000-4000-8000-0000000000c2"}', true)$$, current_setting('t.c1')),
+  'update_case moves case to another active company (duplicate allowed)');
 select is((select company_name from public.v_case_list where id = current_setting('t.c1')::uuid), 'Other Co', 'company change visible in view');
 
 select * from finish();

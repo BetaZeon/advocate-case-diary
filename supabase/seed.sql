@@ -5,6 +5,8 @@
 -- Cases are created through the real RPCs (with request.jwt.claims set) so tracking rows,
 -- activity and notifications are consistent; timestamps are then back-dated.
 -- NOTE: seeded case_documents rows have no matching storage objects (downloads will 404).
+--       register_document requires the uploaded object to exist, so the seed inserts document rows
+--       directly (pg_temp.seed_doc) with the same activity / jawabdawa auto-prepare side effects.
 -- =============================================================================
 
 -- ---------- auth users ----------
@@ -75,6 +77,39 @@ begin
   update public.registration_tracking set sent_at = p_ts where case_id = p_case and sent_at = now();
   update public.jawabdawa_tracking set prepared_at = p_ts where case_id = p_case and prepared_at = now();
   update public.case_documents set uploaded_at = p_ts where case_id = p_case and uploaded_at = now();
+end;
+$$;
+
+-- helper: document row + activity as register_document would write them (no storage object)
+create function pg_temp.seed_doc(p_case uuid, p_category uuid, p_file text, p_path text, p_mime text, p_size bigint)
+returns uuid
+language plpgsql
+as $$
+declare
+  v_owner uuid;
+  v_lifecycle public.case_lifecycle;
+  v_stage public.jawabdawa_stage;
+  v_cat_code text;
+  v_cat_name text;
+  v_id uuid;
+begin
+  select c.owner_id, c.lifecycle, j.stage into v_owner, v_lifecycle, v_stage
+    from public.cases c join public.jawabdawa_tracking j on j.case_id = c.id where c.id = p_case;
+  select code, name into v_cat_code, v_cat_name from public.document_categories where id = p_category;
+  insert into public.case_documents (owner_id, case_id, category_id, file_name, storage_path, mime_type, size_bytes)
+  values (v_owner, p_case, p_category, p_file, p_path, p_mime, p_size)
+  returning id into v_id;
+  perform private.log_activity(v_owner, p_case, 'document_uploaded',
+    format('Document uploaded: %s (%s)', p_file, v_cat_name),
+    jsonb_build_object('document_id', v_id, 'file_name', p_file, 'category_id', p_category,
+                       'category_name', v_cat_name, 'mime_type', p_mime, 'size_bytes', p_size));
+  if v_cat_code = 'jawabdawa_draft' and v_lifecycle = 'allocated' and v_stage = 'pending_preparation' then
+    update public.jawabdawa_tracking set stage = 'prepared', prepared_at = now() where case_id = p_case;
+    perform private.log_activity(v_owner, p_case, 'jawabdawa_prepared',
+      format('Jawabdawa marked prepared (draft uploaded: %s)', p_file),
+      jsonb_build_object('at', now(), 'auto', true, 'document_id', v_id, 'from', 'pending_preparation', 'to', 'prepared'));
+  end if;
+  return v_id;
 end;
 $$;
 
@@ -212,12 +247,12 @@ begin
 
     -- appointment letter for a third of the cases
     if i % 3 = 0 then
-      perform public.register_document(v_case, v_cat_letter, 'Appointment Letter.pdf',
+      perform pg_temp.seed_doc(v_case, v_cat_letter, 'Appointment Letter.pdf',
         format('%s/%s/%s-appointment-letter.pdf', v_uid, v_case, gen_random_uuid()), 'application/pdf', 182340 + i);
       perform pg_temp.seed_stamp(v_case, v_t0 + interval '10 minutes');
     end if;
     if i % 7 = 0 then
-      perform public.register_document(v_case, v_cat_fir, 'FIR Copy.jpg',
+      perform pg_temp.seed_doc(v_case, v_cat_fir, 'FIR Copy.jpg',
         format('%s/%s/%s-fir-copy.jpg', v_uid, v_case, gen_random_uuid()), 'image/jpeg', 845221 + i);
       perform pg_temp.seed_stamp(v_case, v_t0 + interval '20 minutes');
     end if;
@@ -257,7 +292,7 @@ begin
     -- jawabdawa preparation (draft upload auto-advances to prepared)
     if v_scenario in ('prepared', 'prepared_vak_pending') then
       v_t := least(v_t0 + make_interval(days => greatest(2, v_ago[i] / 2)), now() - interval '1 hour');
-      perform public.register_document(v_case, v_cat_draft, 'Jawabdawa Draft.docx',
+      perform pg_temp.seed_doc(v_case, v_cat_draft, 'Jawabdawa Draft.docx',
         format('%s/%s/%s-jawabdawa-draft.docx', v_uid, v_case, gen_random_uuid()),
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 48211 + i);
       perform pg_temp.seed_stamp(v_case, v_t);
@@ -277,7 +312,7 @@ begin
         v_t := v_t + interval '9 days';
         perform public.mark_jawabdawa_received(v_case, v_t, 'Blue Dart', format('BD%s', 9200000 + i * 59), 'Signed & stamped copy received');
         perform pg_temp.seed_stamp(v_case, v_t);
-        perform public.register_document(v_case, v_cat_signed, 'Jawabdawa Signed.pdf',
+        perform pg_temp.seed_doc(v_case, v_cat_signed, 'Jawabdawa Signed.pdf',
           format('%s/%s/%s-jawabdawa-signed.pdf', v_uid, v_case, gen_random_uuid()), 'application/pdf', 512004 + i);
         perform pg_temp.seed_stamp(v_case, v_t + interval '1 hour');
       end if;

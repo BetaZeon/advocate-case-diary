@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CASE_ACTIONS, QUEUE_VIEWS, type CaseAction } from '@cms/shared';
-import { buildActionCall, createCase, getCase, listQueue, performAction, updateCase, type CaseActionInputMap } from '../cases';
+import { buildActionCall, createCase, duplicateCaseCodes, getCase, listQueue, performAction, updateCase, type CaseActionInputMap } from '../cases';
 import { CmsError } from '../errors';
 import { createMockClient } from './mockClient';
 
@@ -130,6 +130,28 @@ describe('updateCase', () => {
   it('is a no-op for an empty patch', async () => {
     const { client, calls } = createMockClient();
     await updateCase(client, CASE, {});
+    expect(calls.rpc).toHaveLength(0);
+  });
+  it('passes p_allow_duplicate only when allowDuplicate is set', async () => {
+    const { client, calls } = createMockClient();
+    await updateCase(client, CASE, { claim_number: 'CLM-1' }, { allowDuplicate: true });
+    expect(calls.rpc).toEqual([{ name: 'update_case', args: { p_case_id: CASE, p_patch: { claim_number: 'CLM-1' }, p_allow_duplicate: true } }]);
+  });
+  it('raises DUPLICATE with the matching case codes', async () => {
+    const { client } = createMockClient({
+      rpc: () => ({ data: null, error: { code: 'P0001', message: 'DUPLICATE: CMS-2026-00012, CMS-2026-00031' } }),
+    });
+    const err = await updateCase(client, CASE, { claim_number: 'CLM-1' }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CmsError);
+    expect((err as CmsError).code).toBe('DUPLICATE');
+    expect(duplicateCaseCodes(err as CmsError)).toEqual(['CMS-2026-00012', 'CMS-2026-00031']);
+  });
+});
+
+describe('assign_to_other_advocate reason', () => {
+  it.each([undefined, {}, { reason: '' }, { reason: '  ab ' }])('requires a reason of at least 3 characters (%j)', async (input) => {
+    const { client, calls } = createMockClient();
+    await expect(performAction(client, CASE, 'assign_to_other_advocate', input as never)).rejects.toMatchObject({ code: 'VALIDATION' });
     expect(calls.rpc).toHaveLength(0);
   });
 });

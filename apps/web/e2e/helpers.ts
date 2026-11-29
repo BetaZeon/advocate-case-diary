@@ -77,16 +77,25 @@ export async function expectInQueue(page: Page, queue: string, title: string, pr
 }
 
 /** Clicks a row action button in the current list and submits the action dialog. */
-export async function rowAction(page: Page, title: string, actionName: string, opts: { reason?: string; courier?: string } = {}) {
+export interface ActionOpts {
+  /** Select option label of the Reason dropdown (archive / close). */
+  reason?: string;
+  courier?: string;
+  /** Text for the required "Reason for reassignment" (assign to another advocate). */
+  assignReason?: string;
+}
+
+export async function rowAction(page: Page, title: string, actionName: string, opts: ActionOpts = {}) {
   const row = queueRow(page, title);
   await row.getByRole('button', { name: actionName }).click();
   await submitActionDialog(page, opts);
 }
 
-export async function submitActionDialog(page: Page, opts: { reason?: string; courier?: string } = {}) {
+export async function submitActionDialog(page: Page, opts: ActionOpts = {}) {
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   if (opts.reason) await dialog.getByLabel('Reason', { exact: true }).selectOption({ label: opts.reason });
+  if (opts.assignReason) await dialog.getByLabel('Reason for reassignment').fill(opts.assignReason);
   if (opts.courier) await dialog.getByLabel('Courier name').fill(opts.courier);
   await dialog.getByRole('button', { name: /^(Save|Confirm)$/ }).click();
   await expect(dialog).toBeHidden();

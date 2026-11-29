@@ -129,12 +129,16 @@ export const QUEUE_LABELS: Record<QueueKey, string> = {
 };
 
 /**
- * days_pending reference date per queue (SQL views compute: current_date - ref::date)
- * - vakalatnama_pending: cases.appointment_date
- * - jawabdawa_to_send:   cases.appointment_date
+ * days_pending reference date per queue. All dates are IST calendar dates: the SQL views compute
+ * private.today_ist() - ref, with timestamps converted as (ts at time zone 'Asia/Kolkata')::date.
+ * - vakalatnama_pending: cases.appointment_date, or — when registration_status = 'transferred' —
+ *                        greatest(appointment_date, registration_tracking.decided_at (IST date)),
+ *                        so ageing restarts when a case comes back from registration
+ * - jawabdawa_to_send:   same reference as vakalatnama_pending
  * - jawabdawa_pending:   jawabdawa_tracking.sent_at
  * - registration_pending: registration_tracking.sent_at
  * - my_allocated / archived: null
  * is_overdue = days_pending > threshold from app_settings (vakalatnama_days, jawabdawa_sent_days
- * [used for both jawabdawa queues], registration_days).
+ * [used for both jawabdawa queues], registration_days). get_dashboard (overdue), get_report (queue + ageing
+ * reports; "Pending Since" = today - days_pending) and the overdue notification job all read these views.
  */

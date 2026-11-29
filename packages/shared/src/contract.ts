@@ -243,7 +243,9 @@ export type SearchResultRow = CaseListItem & { total_count: number };
 /** RPC names and their parameter objects (keys are the exact Postgres parameter names). */
 export interface RpcContract {
   create_case: { args: { p_case: Record<string, unknown>; p_needs_registration: boolean; p_allow_duplicate: boolean }; returns: CreateCaseResult };
-  update_case: { args: { p_case_id: UUID; p_patch: Record<string, unknown> }; returns: null }; // ignores lifecycle/status/owner columns
+  /** Ignores lifecycle/status/owner columns. When company_id / appointment_ref_no / claim_number change and the result
+   *  matches another case (same rule as create_case) it raises 'DUPLICATE: <case_codes>' unless p_allow_duplicate. */
+  update_case: { args: { p_case_id: UUID; p_patch: Record<string, unknown>; p_allow_duplicate?: boolean }; returns: null };
   mark_vakalatnama_received: { args: { p_case_id: UUID; p_at?: Timestamp; p_courier_name?: string | null; p_courier_ref?: string | null; p_remarks?: string | null }; returns: null };
   mark_jawabdawa_prepared: { args: { p_case_id: UUID; p_at?: Timestamp; p_remarks?: string | null }; returns: null };
   mark_jawabdawa_sent: { args: { p_case_id: UUID; p_at?: Timestamp; p_courier_name?: string | null; p_courier_ref?: string | null; p_remarks?: string | null }; returns: null };
@@ -251,11 +253,15 @@ export interface RpcContract {
   send_for_registration: { args: { p_case_id: UUID; p_at?: Timestamp; p_remarks?: string | null }; returns: null };
   mark_registration_received: { args: { p_case_id: UUID; p_at?: Timestamp; p_remarks?: string | null }; returns: null };
   transfer_to_allocated: { args: { p_case_id: UUID; p_remarks?: string | null }; returns: null };
+  /** p_reason is required by the DB (VALIDATION when null/blank); kept optional in the type for compatibility. */
   assign_to_other_advocate: { args: { p_case_id: UUID; p_reason?: string | null }; returns: null };
   archive_case: { args: { p_case_id: UUID; p_reason: ArchiveReason; p_note?: string | null }; returns: null };
   close_case: { args: { p_case_id: UUID; p_reason: CloseReason; p_note?: string | null }; returns: null };
   restore_case: { args: { p_case_id: UUID; p_note?: string | null }; returns: null };
-  register_document: { args: { p_case_id: UUID; p_category_id: UUID; p_file_name: string; p_storage_path: string; p_mime_type: string; p_size_bytes: number }; returns: UUID }; // auto-sets jawabdawa prepared if category code = jawabdawa_draft and stage = pending_preparation
+  /** The object must already exist in storage (else 'VALIDATION: uploaded file not found'); size and MIME type are taken
+   *  from the storage object's metadata when present. Auto-sets jawabdawa prepared if category code = jawabdawa_draft
+   *  and stage = pending_preparation. */
+  register_document: { args: { p_case_id: UUID; p_category_id: UUID; p_file_name: string; p_storage_path: string; p_mime_type: string; p_size_bytes: number }; returns: UUID };
   update_document: { args: { p_document_id: UUID; p_file_name?: string | null; p_category_id?: UUID | null }; returns: null };
   soft_delete_document: { args: { p_document_id: UUID }; returns: null };
   restore_document: { args: { p_document_id: UUID }; returns: null };
@@ -264,6 +270,9 @@ export interface RpcContract {
   mark_notification_read: { args: { p_id: UUID }; returns: null };
   mark_all_notifications_read: { args: Record<string, never>; returns: number };
   get_report: { args: { p_report: ReportType; p_from?: DateStr | null; p_to?: DateStr | null; p_company_id?: UUID | null }; returns: ReportData };
+  /** Sets (or clears, with null/blank) the caller's profiles.phone, normalised to E.164 (+91 for 10 digits).
+   *  Returns the stored value. VALIDATION for bad numbers, DUPLICATE when another account uses it. */
+  set_profile_phone: { args: { p_phone: string | null }; returns: string | null };
 }
 export type RpcName = keyof RpcContract;
 
@@ -294,9 +303,17 @@ export type RpcErrorCode = (typeof RPC_ERROR_CODES)[number];
 export const EDGE_FUNCTIONS = { exportReport: 'export-report', purgeTrash: 'purge-trash', phoneLogin: 'phone-login' } as const;
 
 /** Edge function: POST /functions/v1/phone-login  body: { phone: string; password: string } (anon key)
- *  → 200 { access_token, refresh_token } (client then calls supabase.auth.setSession) | 401 { error: 'INVALID_CREDENTIALS' }.
+ *  → 200 { access_token, refresh_token } (client then calls supabase.auth.setSession) | 401 { error: 'INVALID_CREDENTIALS' }
+ *  | 429 { error: 'TOO_MANY_ATTEMPTS' } (Retry-After: 900) after 5 failures in 15 minutes for the phone number or the
+ *  caller's IP (unknown numbers lock too, so a lock does not reveal whether a number is registered).
  *  Looks up profiles.phone server-side (service role) so emails are never exposed to anonymous callers. */
 export interface PhoneLoginResponse { access_token: string; refresh_token: string }
+export type PhoneLoginError = 'INVALID_CREDENTIALS' | 'TOO_MANY_ATTEMPTS';
+export const PHONE_LOGIN_LOCKOUT = { maxFailures: 5, windowMinutes: 15 } as const;
+
+/** list_orphan_storage_objects(p_older_than interval default '24 hours') — service_role only. Names of objects in
+ *  STORAGE_BUCKET with no case_documents row (trashed rows count), created before now() - p_older_than. The purge-trash
+ *  function removes them and reports { purged, orphans_removed, storage_errors }. */
 
 /** purge_expired_documents() — service_role only. Deletes case_documents rows whose deleted_at is older than
  *  TRASH_RETENTION_DAYS and returns their storage_path values so the purge-trash edge function can remove the objects. */

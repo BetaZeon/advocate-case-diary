@@ -48,3 +48,17 @@ test('mobile width shows the drawer menu', async ({ page }) => {
   await page.waitForURL('**/companies');
   await expect(dialog).toBeHidden();
 });
+
+test('settings: mobile number is saved in E.164 through set_profile_phone', async ({ page }) => {
+  await page.goto('/settings');
+  const phone = page.getByLabel('Mobile number');
+  await expect(phone).toHaveValue('+919876543210');
+  await phone.fill('abc');
+  await page.getByRole('button', { name: 'Save number' }).click();
+  await expect(page.getByText('Enter a valid mobile number')).toBeVisible();
+  // same number in a local format: normalised back to the seeded E.164 value (keeps phone login working)
+  await phone.fill('098765 43210');
+  await page.getByRole('button', { name: 'Save number' }).click();
+  await expect(page.getByText('Mobile number saved: +919876543210')).toBeVisible();
+  await expect(page.getByTestId('profile-phone-value')).toHaveText('+919876543210');
+});

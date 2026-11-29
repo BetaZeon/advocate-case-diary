@@ -1,7 +1,7 @@
 -- State machine: every allowed transition, blocked transitions, queue membership, activity + notifications.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(81);
+select plan(94);
 
 -- test-only helpers (rolled back with the transaction)
 create function public._t(p_name text) returns uuid language sql stable as $$ select current_setting('t.' || p_name)::uuid $$;
@@ -128,6 +128,8 @@ select throws_like(format($$select public.transfer_to_allocated(%L)$$, _t('c3'))
 
 select lives_ok(format($$select public.send_for_registration(%L)$$, _t('c3')), 'send_for_registration again from transferred');
 select lives_ok(format($$select public.mark_registration_received(%L)$$, _t('c3')), 'registration received again');
+select throws_like(format($$select public.assign_to_other_advocate(%L)$$, _t('c3')), 'VALIDATION:%', 'assign_to_other requires a reason');
+select throws_like(format($$select public.assign_to_other_advocate(%L, '   ')$$, _t('c3')), 'VALIDATION:%', 'assign_to_other rejects a blank reason');
 select lives_ok(format($$select public.assign_to_other_advocate(%L, 'Regional panel')$$, _t('c3')), 'assign_to_other_advocate');
 select results_eq(format($$select c.lifecycle::text, c.previous_lifecycle::text, c.archive_reason::text, r.status::text from public.cases c join public.registration_tracking r on r.case_id = c.id where c.id = %L$$, _t('c3')),
   $$values ('archived'::text, 'registration_pending'::text, 'assigned_to_other_advocate'::text, 'assigned_to_other'::text)$$, 'assign effects');
@@ -155,6 +157,37 @@ select throws_like(format($$select public.mark_vakalatnama_received(%L)$$, _t('c
 select lives_ok(format($$select public.restore_case(%L, 'revived')$$, _t('c4')), 'restore archived allocated case');
 select results_eq(format($$select lifecycle::text, archive_reason::text, archived_at, status_note from public.cases where id = %L$$, _t('c4')),
   $$values ('allocated'::text, null::text, null::timestamptz, 'revived'::text)$$, 'restored to allocated');
+
+-- ================= c5: ageing restarts at the transfer decision =================
+-- created with needs_registration 40 days ago (appointment + sent 40 days ago), transferred today
+select set_config('t.c5', public.create_case(jsonb_build_object('company_id', 'aaaaaaaa-c000-4000-8000-0000000000e1',
+  'appointment_date', (private.today_ist() - 40)::text, 'case_title', 'Case Five', 'claimant_name', 'Claimant Five'), true, false) ->> 'case_id', true);
+reset role;
+update public.registration_tracking set sent_at = now() - interval '40 days' where case_id = current_setting('t.c5')::uuid;
+set local role authenticated;
+select is((select days_pending from public.v_registration_pending where id = _t('c5')), 40, 'registration pending 40 days');
+select lives_ok(format($$select public.mark_registration_received(%L)$$, _t('c5')), 'c5 registered case received');
+select lives_ok(format($$select public.transfer_to_allocated(%L)$$, _t('c5')), 'c5 transferred today');
+select results_eq(format($$select days_pending, is_overdue from public.v_vakalatnama_pending where id = %L$$, _t('c5')),
+  $$values (0, false)$$, 'vakalatnama_pending ageing restarts at transfer (0 days, not overdue)');
+select results_eq(format($$select days_pending, is_overdue from public.v_jawabdawa_to_send where id = %L$$, _t('c5')),
+  $$values (0, false)$$, 'jawabdawa_to_send ageing restarts at transfer (0 days, not overdue)');
+select ok(not (public.get_dashboard() -> 'overdue' @> jsonb_build_array(jsonb_build_object('id', _t('c5')))),
+  'transferred case not in dashboard overdue list');
+select ok(not exists (select 1 from jsonb_array_elements(public.get_report('ageing') -> 'rows') r where r ->> 'case_title' = 'Case Five'),
+  'transferred case not in ageing report');
+-- a never-registered case still ages from appointment_date
+select set_config('t.c6', public.create_case(jsonb_build_object('company_id', 'aaaaaaaa-c000-4000-8000-0000000000e1',
+  'appointment_date', (private.today_ist() - 40)::text, 'case_title', 'Case Six', 'claimant_name', 'Claimant Six'), false, false) ->> 'case_id', true);
+select results_eq(format($$select days_pending, is_overdue from public.v_vakalatnama_pending where id = %L$$, _t('c6')),
+  $$values (40, true)$$, 'non-transferred case ages from appointment_date');
+
+-- ================= IST calendar dates =================
+select is(private.today_ist(), (now() at time zone 'Asia/Kolkata')::date, 'today_ist is the Asia/Kolkata date');
+-- sent at 01:00 IST three IST days ago (= 19:30 UTC the previous UTC day): exactly 3 days pending
+select lives_ok(format($$select public.mark_jawabdawa_sent(%L, %L)$$, _t('c6'),
+  ((private.today_ist() - 3)::timestamp + time '01:00') at time zone 'Asia/Kolkata'), 'c6 jawabdawa sent at 01:00 IST');
+select is((select days_pending from public.v_jawabdawa_pending where id = _t('c6')), 3, 'jawabdawa_pending counts IST calendar days');
 
 select * from finish();
 rollback;

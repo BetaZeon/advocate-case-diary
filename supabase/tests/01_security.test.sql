@@ -1,7 +1,7 @@
 -- Security: RLS isolation, privileges, enums, bootstrap triggers, storage policies.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(46);
+select plan(67);
 
 -- ---------- fixtures (as postgres) ----------
 insert into auth.users (id, email, aud, role, raw_user_meta_data, phone) values
@@ -51,6 +51,28 @@ select results_eq(
   $$values (15, 10, 30)$$,
   'auth.users insert creates default app_settings');
 
+-- auth.users -> profiles sync: only the changed column, phone normalised, never wiped
+update auth.users set phone = null where id = 'aaaaaaaa-0000-4000-8000-000000000001';
+select is((select phone from public.profiles where id = 'aaaaaaaa-0000-4000-8000-000000000001'), '+910000000001',
+  'clearing the auth phone does not wipe profiles.phone');
+update auth.users set email = 'sec-a2@test.local' where id = 'aaaaaaaa-0000-4000-8000-000000000001';
+select results_eq($$select email, phone from public.profiles where id = 'aaaaaaaa-0000-4000-8000-000000000001'$$,
+  $$values ('sec-a2@test.local'::text, '+910000000001'::text)$$, 'email change syncs only the email');
+update auth.users set phone = '919000000004' where id = 'aaaaaaaa-0000-4000-8000-000000000001';
+select is((select phone from public.profiles where id = 'aaaaaaaa-0000-4000-8000-000000000001'), '+919000000004',
+  'GoTrue-style phone (no +) is normalised to E.164 in profiles');
+select throws_ok($$update public.profiles set phone = '9876543210' where id = 'aaaaaaaa-0000-4000-8000-000000000001'$$, '23514', null,
+  'profiles.phone must be E.164');
+
+select is(
+  (select count(*) from unnest(array['cases', 'vakalatnama_tracking', 'jawabdawa_tracking', 'registration_tracking',
+                                    'case_documents', 'case_activity', 'notifications', 'profiles', 'app_settings']) t
+    where has_table_privilege('authenticated', 'public.' || t, 'DELETE')
+       or has_table_privilege('authenticated', 'public.' || t, 'TRUNCATE')),
+  0::bigint, 'authenticated has no DELETE/TRUNCATE on cases or audit tables');
+select is((select count(*) from pg_policies where schemaname = 'public' and tablename = 'cases' and cmd in ('DELETE', 'ALL')), 0::bigint,
+  'no DELETE policy on cases');
+
 -- ---------- user A creates data ----------
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"aaaaaaaa-0000-4000-8000-000000000001","role":"authenticated"}';
@@ -58,6 +80,9 @@ set local request.jwt.claims to '{"sub":"aaaaaaaa-0000-4000-8000-000000000001","
 select set_config('t.case', (public.create_case(
   '{"company_id":"aaaaaaaa-c000-4000-8000-000000000001","appointment_date":"2026-01-10","case_title":"A vs B","claimant_name":"Claimant A"}'::jsonb,
   false, false) ->> 'case_id'), true);
+insert into storage.objects (bucket_id, name, owner_id, metadata) values ('case-documents',
+  'aaaaaaaa-0000-4000-8000-000000000001/' || current_setting('t.case') || '/x-fir.pdf',
+  'aaaaaaaa-0000-4000-8000-000000000001', '{"size":1000,"mimetype":"application/pdf"}');
 select set_config('t.doc', public.register_document(
   current_setting('t.case')::uuid,
   (select id from public.document_categories where code = 'fir'),
@@ -84,6 +109,30 @@ select throws_ok($$insert into public.notifications (type, title) values ('case_
 select throws_ok($$update public.case_documents set deleted_at = now()$$, '42501', null, 'case_documents not directly updatable');
 select throws_ok($$select public.purge_expired_documents()$$, '42501', null, 'purge_expired_documents not executable by authenticated');
 select throws_ok($$select public.generate_overdue_notifications()$$, '42501', null, 'generate_overdue_notifications not executable by authenticated');
+
+-- no client hard deletes on cases or audit tables (would cascade to activity/documents/notifications)
+select throws_ok(format($$delete from public.cases where id = %L$$, current_setting('t.case')), '42501', null,
+  'client cannot hard-delete a case');
+select throws_ok($$delete from public.cases$$, '42501', null, 'client cannot bulk-delete cases');
+select throws_ok($$delete from public.case_activity$$, '42501', null, 'case_activity not deletable by clients');
+select throws_ok($$delete from public.case_documents$$, '42501', null, 'case_documents not deletable by clients');
+select throws_ok($$delete from public.notifications$$, '42501', null, 'notifications not deletable by clients');
+select throws_ok($$delete from public.vakalatnama_tracking$$, '42501', null, 'vakalatnama_tracking not deletable by clients');
+select throws_ok($$delete from public.jawabdawa_tracking$$, '42501', null, 'jawabdawa_tracking not deletable by clients');
+select throws_ok($$delete from public.registration_tracking$$, '42501', null, 'registration_tracking not deletable by clients');
+select throws_ok($$delete from public.profiles$$, '42501', null, 'profiles not deletable by clients');
+select throws_ok($$delete from public.app_settings$$, '42501', null, 'app_settings not deletable by clients');
+select results_eq(
+  format($$select (select count(*) from public.cases where id = %1$L), (select count(*) from public.case_activity where case_id = %1$L),
+                  (select count(*) from public.case_documents where case_id = %1$L)$$, current_setting('t.case')),
+  $$values (1::bigint, 2::bigint, 1::bigint)$$,
+  'case, its activity and documents survive the delete attempts');
+
+-- profiles.phone is RPC-only (set_profile_phone normalises to E.164)
+select throws_ok($$update public.profiles set phone = '+911111111111'$$, '42501', null, 'profiles.phone not directly updatable');
+select lives_ok($$update public.profiles set full_name = 'Sec A Renamed'$$, 'profiles.full_name still updatable');
+select is(public.set_profile_phone(' 098765-00001 '), '+919876500001', 'set_profile_phone normalises 0-prefixed 10 digits to +91');
+select throws_like($$select public.set_profile_phone('12345')$$, 'VALIDATION:%', 'set_profile_phone rejects invalid numbers');
 
 -- companies: case-insensitive unique name per owner; delete blocked while cases exist
 select throws_ok($$insert into public.companies (name) values ('  ACME insurance ')$$, '23505', null, 'company name unique per owner (case-insensitive)');

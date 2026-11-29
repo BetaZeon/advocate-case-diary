@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_UPLOAD_BYTES, STORAGE_BUCKET } from '@cms/shared';
-import { uploadDocument } from '../documents';
+import { finalizeUploadedDocument, uploadDocument } from '../documents';
 import { createMockClient } from './mockClient';
 
 const CASE = '11111111-1111-4111-8111-111111111111';
@@ -82,6 +82,52 @@ describe('uploadDocument', () => {
     expect(calls.remove).toEqual([{ bucket: STORAGE_BUCKET, paths: [calls.upload[0]!.path] }]);
   });
 
+  it('on a NETWORK error during registration returns the existing row id (RPC had committed) and keeps the object', async () => {
+    const { client, calls } = createMockClient({
+      rpc: () => ({ data: null, error: { message: 'TypeError: Failed to fetch' } }),
+      from: () => ({ data: { id: 'doc-committed' }, error: null }),
+    });
+    const res = await uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'a.pdf', body: new Uint8Array(5) });
+    expect(res.documentId).toBe('doc-committed');
+    expect(calls.from).toHaveLength(1);
+    expect(calls.from[0]).toMatchObject({ table: 'case_documents' });
+    expect(calls.from[0]!.chain).toContainEqual({ method: 'eq', args: ['storage_path', calls.upload[0]!.path] });
+    expect(calls.remove).toHaveLength(0);
+  });
+
+  it('on a NETWORK error with no registered row removes the object and rethrows NETWORK', async () => {
+    const { client, calls } = createMockClient({
+      rpc: () => ({ data: null, error: { message: 'Failed to fetch' } }),
+      from: () => ({ data: null, error: null }),
+    });
+    await expect(uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'a.pdf', body: new Uint8Array(5) })).rejects.toMatchObject({
+      code: 'NETWORK',
+    });
+    expect(calls.remove).toEqual([{ bucket: STORAGE_BUCKET, paths: [calls.upload[0]!.path] }]);
+  });
+
+  it('on a NETWORK error when the lookup also fails keeps the object (orphan sweep) and rethrows NETWORK', async () => {
+    const { client, calls } = createMockClient({
+      rpc: () => ({ data: null, error: { message: 'Failed to fetch' } }),
+      from: () => ({ data: null, error: { message: 'Failed to fetch' } }),
+    });
+    await expect(uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'a.pdf', body: new Uint8Array(5) })).rejects.toMatchObject({
+      code: 'NETWORK',
+    });
+    expect(calls.remove).toHaveLength(0);
+  });
+
+  it('does not look up the row for definitive (non-NETWORK) errors', async () => {
+    const { client, calls } = createMockClient({
+      rpc: () => ({ data: null, error: { code: 'P0001', message: 'VALIDATION: uploaded file not found' } }),
+    });
+    await expect(uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'a.pdf', body: new Uint8Array(5) })).rejects.toMatchObject({
+      code: 'VALIDATION',
+    });
+    expect(calls.from).toHaveLength(0);
+    expect(calls.remove).toHaveLength(1);
+  });
+
   it('maps a storage upload error to STORAGE and does not register', async () => {
     const { client, calls } = createMockClient({
       upload: () => ({ data: null, error: { __isStorageError: true, name: 'StorageApiError', message: 'Bucket not found' } }),
@@ -97,5 +143,15 @@ describe('uploadDocument', () => {
     await expect(uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'a.pdf', body: new Uint8Array(5) })).rejects.toMatchObject({
       code: 'AUTH',
     });
+  });
+});
+
+describe('finalizeUploadedDocument', () => {
+  it('registers an object uploaded by the caller', async () => {
+    const { client, calls } = createMockClient({ rpc: () => ({ data: 'doc-7', error: null }) });
+    const p = { caseId: CASE, categoryId: CAT, fileName: 'x.pdf', storagePath: `user-1/${CASE}/u-x.pdf`, mimeType: 'application/pdf', sizeBytes: 9 };
+    await expect(finalizeUploadedDocument(client, p)).resolves.toBe('doc-7');
+    expect(calls.rpc[0]!.name).toBe('register_document');
+    expect(calls.remove).toHaveLength(0);
   });
 });

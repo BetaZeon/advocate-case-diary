@@ -4,14 +4,14 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { z } from 'zod';
 import { toast } from 'sonner';
-import { DEFAULT_REMINDER_THRESHOLDS, settingsSchema } from '@cms/shared';
-import { useProfile, useSession, useSettings, useUpdateSettings } from '@cms/api';
+import { DEFAULT_REMINDER_THRESHOLDS, profilePhoneSchema, settingsSchema } from '@cms/shared';
+import { useProfile, useSession, useSetProfilePhone, useSettings, useUpdateSettings } from '@cms/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Field } from '@/components/ui/field';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ErrorState, LoadingBlock, PageHeader } from '@/components/app/states';
-import { ChangePasswordForm } from '@/components/app/change-password-form';
+import { SignedInChangePasswordForm } from '@/components/app/change-password-form';
 
 type In = z.input<typeof settingsSchema>;
 type Out = z.output<typeof settingsSchema>;
@@ -50,6 +50,42 @@ function ThresholdsForm() {
   );
 }
 
+type PhoneIn = z.input<typeof profilePhoneSchema>;
+
+/** Mobile number used for phone + password login (stored as E.164 by rpc set_profile_phone). */
+function PhoneForm({ current }: { current: string | null }) {
+  const setPhone = useSetProfilePhone();
+  const form = useForm<PhoneIn>({ resolver: zodResolver(profilePhoneSchema), defaultValues: { phone: current ?? '' } });
+  useEffect(() => {
+    form.reset({ phone: current ?? '' });
+  }, [current, form]);
+  const onSubmit = form.handleSubmit((v) =>
+    setPhone.mutate(v.phone.trim() || null, {
+      onSuccess: (stored) => {
+        form.reset({ phone: stored ?? '' });
+        toast.success(stored ? `Mobile number saved: ${stored}` : 'Mobile number removed');
+      },
+      onError: (e) => form.setError('phone', { message: e.message }, { shouldFocus: true }),
+    }),
+  );
+  return (
+    <form onSubmit={onSubmit} noValidate className="flex max-w-md flex-col gap-3 sm:flex-row sm:items-end">
+      <Field
+        id="profile-phone"
+        label="Mobile number"
+        hint="Used to sign in with mobile number + password. 10-digit Indian numbers get +91."
+        error={form.formState.errors.phone?.message}
+        className="flex-1"
+      >
+        {(p) => <Input {...p} type="tel" inputMode="tel" autoComplete="tel" placeholder="98765 43210" {...form.register('phone')} />}
+      </Field>
+      <Button type="submit" variant="outline" disabled={setPhone.isPending}>
+        {setPhone.isPending ? 'Saving…' : 'Save number'}
+      </Button>
+    </form>
+  );
+}
+
 export default function SettingsPage() {
   const profile = useProfile();
   const { user } = useSession();
@@ -70,7 +106,7 @@ export default function SettingsPage() {
           <CardTitle>Change password</CardTitle>
         </CardHeader>
         <CardContent className="max-w-md">
-          <ChangePasswordForm />
+          <SignedInChangePasswordForm />
         </CardContent>
       </Card>
       <Card>
@@ -92,10 +128,15 @@ export default function SettingsPage() {
               </div>
               <div>
                 <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Mobile</dt>
-                <dd className="text-sm">{profile.data?.phone || user?.phone || '—'}</dd>
+                <dd className="text-sm" data-testid="profile-phone-value">{profile.data?.phone || '—'}</dd>
               </div>
             </dl>
           )}
+          {!profile.isLoading ? (
+            <div className="mt-4 border-t pt-4">
+              <PhoneForm current={profile.data?.phone ?? null} />
+            </div>
+          ) : null}
         </CardContent>
       </Card>
     </div>

@@ -82,7 +82,14 @@ export const courierActionSchema = z.object({
 export const simpleActionSchema = z.object({ at: atOptional, remarks: optionalText(1000) });
 export const closeCaseSchema = z.object({ reason: z.enum(CLOSE_REASON), note: optionalText(1000) });
 export const archiveCaseSchema = z.object({ reason: z.enum(ARCHIVE_REASON), note: optionalText(1000) });
-export const assignOtherSchema = z.object({ reason: optionalText(1000) });
+/** BRD §9 Option B: the reason is mandatory when the company assigns the case to another advocate. */
+export const assignOtherSchema = z.object({
+  reason: z
+    .string({ required_error: 'Enter the reason', invalid_type_error: 'Enter the reason' })
+    .trim()
+    .min(3, 'Enter the reason (at least 3 characters)')
+    .max(1000),
+});
 
 export const caseFiltersSchema = z.object({
   company_id: z.string().uuid().optional(),
@@ -143,3 +150,25 @@ export const loginSchema = z.object({
 export const changePasswordSchema = z
   .object({ password: z.string().min(8), confirm: z.string() })
   .refine((v) => v.password === v.confirm, { message: 'Passwords do not match', path: ['confirm'] });
+
+/** Signed-in password change: the current password is re-verified before the update. */
+export const changePasswordWithCurrentSchema = z
+  .object({
+    current: z.string().min(1, 'Enter your current password'),
+    password: z.string().min(8, 'Password must be at least 8 characters'),
+    confirm: z.string(),
+  })
+  .refine((v) => v.password === v.confirm, { message: 'Passwords do not match', path: ['confirm'] })
+  .refine((v) => v.password !== v.current, { message: 'Choose a password different from the current one', path: ['password'] });
+
+/** E.164 as stored in profiles.phone (set_profile_phone normalises 10-digit Indian numbers to +91…). */
+export const E164_PHONE_RE = /^\+[1-9][0-9]{7,14}$/;
+
+/** Mobile number field in Settings: empty clears the number; otherwise 10 digits or +country format. */
+export const profilePhoneSchema = z.object({
+  phone: z
+    .string()
+    .trim()
+    .max(25)
+    .refine((v) => v === '' || /^(\+|00)?[0-9\s\-().]{8,20}$/.test(v), 'Enter a valid mobile number'),
+});
