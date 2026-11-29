@@ -4,6 +4,7 @@ import { QUEUE_LABELS, formatDate, type CaseListItem, type QueueKey } from '@cms
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { RowActions } from './case-actions';
+import { caseHref, queueHref } from '@/lib/routes';
 
 export function OverdueTable({ rows }: { rows: (CaseListItem & { queue: QueueKey })[] }) {
   return (
@@ -24,14 +25,14 @@ export function OverdueTable({ rows }: { rows: (CaseListItem & { queue: QueueKey
         {rows.map((r) => (
           <TableRow key={`${r.id}-${r.queue}`} className="bg-red-50/40" data-case-code={r.case_code}>
             <TableCell>
-              <Link href={`/cases/${r.id}`} className="font-mono text-xs font-semibold text-primary hover:underline">
+              <Link href={caseHref(r.id)} className="font-mono text-xs font-semibold text-primary hover:underline">
                 {r.case_code}
               </Link>
               <span className="block max-w-64 truncate text-sm">{r.case_title}</span>
             </TableCell>
             <TableCell className="max-w-40 truncate">{r.company_name}</TableCell>
             <TableCell>
-              <Link href={`/queues/${r.queue}`} className="hover:underline">
+              <Link href={queueHref(r.queue)} className="hover:underline">
                 <Badge variant="warning">{QUEUE_LABELS[r.queue]}</Badge>
               </Link>
             </TableCell>

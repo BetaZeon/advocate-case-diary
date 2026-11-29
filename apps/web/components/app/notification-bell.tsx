@@ -3,20 +3,41 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Bell, CheckCheck } from 'lucide-react';
 import { toast } from 'sonner';
-import { useMarkAllRead, useMarkRead, useNotifications, useRealtimeNotifications, useUnreadCount } from '@cms/api';
+import { useMarkAllRead, useMarkRead, useNotifications, useUnreadCount } from '@cms/api';
+import { useEffect, useRef } from 'react';
 import { formatDateTime } from '@cms/shared';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { caseHref } from '@/lib/routes';
 
-export function NotificationBell({ userId }: { userId: string | null }) {
+/**
+ * Bell with unread count. Refreshed by useLiveUpdates (long-poll /api/changes invalidates every query) with a slow
+ * poll as a fallback. New unread notifications that arrive while the page is open are announced with a toast.
+ */
+export function NotificationBell() {
   const router = useRouter();
   const unread = useUnreadCount({ refetchInterval: 60_000 });
-  const list = useNotifications({ pageSize: 8 });
+  const list = useNotifications({ pageSize: 8 }, { refetchInterval: 60_000 });
   const markRead = useMarkRead();
   const markAll = useMarkAllRead({ onSuccess: () => toast.success('All notifications marked as read') });
-  useRealtimeNotifications(userId, (n) => toast.info(n.title, { description: n.body ?? undefined }));
   const count = unread.data ?? 0;
+
+  // toast notifications that are newer than the newest one seen on first load
+  const seen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const rows = list.data?.rows;
+    if (!rows) return;
+    if (seen.current === null) {
+      seen.current = new Set(rows.map((n) => n.id));
+      return;
+    }
+    for (const n of [...rows].reverse()) {
+      if (seen.current.has(n.id)) continue;
+      seen.current.add(n.id);
+      if (!n.read_at) toast.info(n.title, { description: n.body ?? undefined });
+    }
+  }, [list.data]);
 
   return (
     <DropdownMenu>
@@ -47,7 +68,7 @@ export function NotificationBell({ userId }: { userId: string | null }) {
               className={cn('flex-col items-start gap-0.5', !n.read_at && 'bg-blue-50/60')}
               onSelect={() => {
                 if (!n.read_at) markRead.mutate(n.id);
-                if (n.case_id) router.push(`/cases/${n.case_id}`);
+                if (n.case_id) router.push(caseHref(n.case_id));
               }}
             >
               <span className="flex w-full items-center gap-2 font-medium">
@@ -61,7 +82,7 @@ export function NotificationBell({ userId }: { userId: string | null }) {
         </div>
         <DropdownMenuSeparator className="m-0" />
         <DropdownMenuItem asChild className="justify-center py-2 text-primary">
-          <Link href="/notifications">View all notifications</Link>
+          <Link href="/notifications/">View all notifications</Link>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

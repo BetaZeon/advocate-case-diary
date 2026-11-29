@@ -52,6 +52,11 @@ export default function ReportsPage() {
       { report: p.report, format, from: p.from ?? undefined, to: p.to ?? undefined, company_id: p.company_id ?? undefined },
       {
         onSuccess: (file) => {
+          // the phone streams the generated file; save the bytes as a Blob download
+          if (!file.data) {
+            toast.error('Report export failed', { description: 'The phone returned no file.' });
+            return;
+          }
           downloadBlob(file.data, file.fileName, file.mimeType);
           toast.success(`Downloaded ${file.fileName}`);
         },

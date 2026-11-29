@@ -19,25 +19,28 @@ import {
 import type { DashboardData } from '@cms/shared';
 import { useDashboard } from '@cms/api';
 import { cn } from '@/lib/utils';
+import { normalizePath } from '@/lib/routes';
 
 type CountKey = keyof DashboardData['counts'];
 
 export const NAV_ITEMS: { href: string; label: string; icon: React.ComponentType<{ className?: string }>; count?: CountKey }[] = [
-  { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/queues/my_allocated', label: 'My Allocated Cases', icon: Briefcase, count: 'my_allocated' },
-  { href: '/cases', label: 'All Cases', icon: FolderOpen, count: 'total' },
-  { href: '/queues/vakalatnama_pending', label: 'Vakalatnama Pending', icon: FileSignature, count: 'vakalatnama_pending' },
-  { href: '/queues/jawabdawa_pending', label: 'Jawabdawa Pending', icon: FileClock, count: 'jawabdawa_pending' },
-  { href: '/queues/jawabdawa_to_send', label: 'Jawabdawa To Be Sent', icon: Send, count: 'jawabdawa_to_send' },
-  { href: '/queues/registration_pending', label: 'Registration Pending', icon: Stamp, count: 'registration_pending' },
-  { href: '/queues/archived', label: 'Archived / Closed', icon: Archive, count: 'archived' },
-  { href: '/companies', label: 'Companies', icon: Building2 },
-  { href: '/reports', label: 'Reports', icon: BarChart3 },
-  { href: '/notifications', label: 'Notifications', icon: Bell, count: 'unread_notifications' },
-  { href: '/settings', label: 'Settings', icon: Settings },
+  { href: '/dashboard/', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/queues/my_allocated/', label: 'My Allocated Cases', icon: Briefcase, count: 'my_allocated' },
+  { href: '/cases/', label: 'All Cases', icon: FolderOpen, count: 'total' },
+  { href: '/queues/vakalatnama_pending/', label: 'Vakalatnama Pending', icon: FileSignature, count: 'vakalatnama_pending' },
+  { href: '/queues/jawabdawa_pending/', label: 'Jawabdawa Pending', icon: FileClock, count: 'jawabdawa_pending' },
+  { href: '/queues/jawabdawa_to_send/', label: 'Jawabdawa To Be Sent', icon: Send, count: 'jawabdawa_to_send' },
+  { href: '/queues/registration_pending/', label: 'Registration Pending', icon: Stamp, count: 'registration_pending' },
+  { href: '/queues/archived/', label: 'Archived / Closed', icon: Archive, count: 'archived' },
+  { href: '/companies/', label: 'Companies', icon: Building2 },
+  { href: '/reports/', label: 'Reports', icon: BarChart3 },
+  { href: '/notifications/', label: 'Notifications', icon: Bell, count: 'unread_notifications' },
+  { href: '/settings/', label: 'Settings', icon: Settings },
 ];
 
-function isActive(pathname: string, href: string): boolean {
+function isActive(rawPathname: string, rawHref: string): boolean {
+  const pathname = normalizePath(rawPathname);
+  const href = normalizePath(rawHref);
   if (href === '/cases') return pathname === '/cases' || (pathname.startsWith('/cases/') && !pathname.startsWith('/cases/new'));
   return pathname === href || pathname.startsWith(`${href}/`);
 }
@@ -47,7 +50,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const { data } = useDashboard();
   return (
     <div className="flex h-full flex-col bg-navy-900 text-slate-200">
-      <Link href="/dashboard" onClick={onNavigate} className="flex h-14 shrink-0 items-center gap-2 border-b border-white/10 px-4 text-white">
+      <Link href="/dashboard/" onClick={onNavigate} className="flex h-14 shrink-0 items-center gap-2 border-b border-white/10 px-4 text-white">
         <Scale className="size-6" aria-hidden />
         <span className="font-semibold tracking-tight">Advocate Case Diary</span>
       </Link>

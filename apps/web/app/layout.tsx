@@ -1,19 +1,20 @@
 import type { Metadata, Viewport } from 'next';
-import { headers } from 'next/headers';
 import './globals.css';
 import { Providers } from '@/lib/providers';
 
 export const metadata: Metadata = {
   title: { default: 'Advocate Case Diary', template: '%s · Advocate Case Diary' },
-  description: 'Case management portal for insurance-assigned MACT cases',
+  description: 'Case management portal for insurance-assigned MACT cases, served by the advocate’s phone',
+  robots: { index: false, follow: false },
 };
 
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#0b1a3a' };
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  // Reading the request headers makes every page render dynamically, so each response carries the per-request CSP
-  // nonce set by middleware.ts (Next.js applies it to its scripts automatically).
-  await headers();
+/**
+ * Static export: every page is pre-rendered HTML + client components. The CSP comes from out/_headers.json
+ * (scripts/generate-headers.mjs hashes the inline scripts of each page), served by the phone / devserver.
+ */
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en-IN">
       <body className="min-h-screen antialiased">

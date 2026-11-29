@@ -4,6 +4,7 @@ import { LABELS, formatDate, formatDateTime, formatINR } from '@cms/shared';
 import type { CaseDetail } from '@cms/api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { JawabdawaBadge, RegistrationBadge, VakalatnamaBadge } from './status-badges';
+import { companyHref } from '@/lib/routes';
 
 function DL({ items }: { items: [string, ReactNode][] }) {
   return (
@@ -31,7 +32,7 @@ export function CaseOverview({ c }: { c: CaseDetail }) {
               ['Case ID', <span key="c" className="font-mono">{c.case_code}</span>],
               [
                 'Company',
-                <Link key="co" href={`/companies/${c.company_id}`} className="text-primary hover:underline">
+                <Link key="co" href={companyHref(c.company_id)} className="text-primary hover:underline">
                   {c.company.name}
                 </Link>,
               ],

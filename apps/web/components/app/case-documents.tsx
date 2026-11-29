@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   CheckCircle2,
   Download,
@@ -16,23 +16,18 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
-import { ALLOWED_UPLOAD_MIME, MAX_UPLOAD_BYTES, STORAGE_BUCKET, TRASH_RETENTION_DAYS, formatBytes, formatDateTime } from '@cms/shared';
+import { ALLOWED_UPLOAD_MIME, MAX_UPLOAD_BYTES, TRASH_RETENTION_DAYS, formatBytes, formatDateTime } from '@cms/shared';
 import {
-  CmsError,
-  buildStoragePath,
-  finalizeUploadedDocument,
-  getSignedUrl,
+  getDocumentUrl,
   invalidateDocumentRelated,
-  isCmsError,
-  toCmsError,
-  type CmsClient,
+  uploadDocument,
   useCategories,
   useCmsClient,
   useCreateCategory,
   useDeleteDocument,
   useDocuments,
+  useDocumentUrl,
   useRestoreDocument,
-  useSignedUrl,
   useUpdateDocument,
   validateUpload,
   type CaseDocumentWithCategory,
@@ -43,62 +38,15 @@ import { Label } from '@/components/ui/label';
 import { Field } from '@/components/ui/field';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { EmptyState, ErrorState, LoadingBlock } from './states';
 import { cn } from '@/lib/utils';
-import { SUPABASE_ANON_KEY, SUPABASE_URL } from '@/lib/env';
-import { uploadWithProgress } from '@/lib/upload-xhr';
+import { prepareBatch, runUploads, type UploadItem } from '@/lib/upload-queue';
 
 const ACCEPT = Object.keys(ALLOWED_UPLOAD_MIME)
   .map((e) => `.${e}`)
   .join(',');
-
-type UploadState = 'queued' | 'uploading' | 'done' | 'error';
-interface UploadItem {
-  key: string;
-  file: File;
-  state: UploadState;
-  /** 0..1 bytes sent (real XHR upload progress). */
-  progress?: number;
-  error?: string;
-}
-
-/**
- * Validate → XHR upload straight to Storage (real progress) → register_document with safe cleanup
- * (finalizeUploadedDocument). Same storage path scheme as @cms/api uploadDocument.
- */
-async function uploadFileWithProgress(
-  client: CmsClient,
-  p: { caseId: string; categoryId: string; file: File; onProgress: (fraction: number) => void },
-): Promise<string> {
-  const fileName = p.file.name.trim();
-  const mimeType = validateUpload(fileName, p.file.size, p.file.type || undefined);
-  const { data, error } = await client.auth.getSession();
-  if (error) throw toCmsError(error);
-  const session = data.session;
-  if (!session) throw new CmsError('AUTH', 'You are not signed in.');
-  const storagePath = buildStoragePath(session.user.id, p.caseId, fileName);
-  p.onProgress(0);
-  await uploadWithProgress({
-    supabaseUrl: SUPABASE_URL,
-    anonKey: SUPABASE_ANON_KEY,
-    accessToken: session.access_token,
-    bucket: STORAGE_BUCKET,
-    path: storagePath,
-    body: p.file,
-    contentType: mimeType,
-    onProgress: p.onProgress,
-  });
-  return finalizeUploadedDocument(client, {
-    caseId: p.caseId,
-    categoryId: p.categoryId,
-    fileName,
-    storagePath,
-    mimeType,
-    sizeBytes: p.file.size,
-  });
-}
 
 function isPreviewable(mime: string) {
   return mime === 'application/pdf' || mime.startsWith('image/');
@@ -167,32 +115,21 @@ function UploadPanel({ caseId }: { caseId: string }) {
         return;
       }
       setCatError(null);
-      const batch: UploadItem[] = Array.from(files).map((file, i) => {
-        const key = `${Date.now()}-${i}-${file.name}`;
-        try {
-          validateUpload(file.name, file.size, file.type || undefined);
-          return { key, file, state: 'queued' as const };
-        } catch (e) {
-          return { key, file, state: 'error' as const, error: e instanceof Error ? e.message : 'Invalid file' };
-        }
-      });
+      const batch = prepareBatch(files, (file) => validateUpload(file.name, file.size, file.type || undefined));
       setItems((list) => [...batch, ...list.filter((i) => i.state !== 'done')]);
-      let ok = 0;
-      for (const item of batch.filter((b) => b.state === 'queued')) {
-        patch(item.key, { state: 'uploading', progress: 0 });
-        try {
-          await uploadFileWithProgress(client, {
+      const ok = await runUploads(
+        batch,
+        (file, onProgress) =>
+          uploadDocument(client, {
             caseId,
             categoryId,
-            file: item.file,
-            onProgress: (f) => patch(item.key, { progress: f }),
-          });
-          patch(item.key, { state: 'done', progress: 1 });
-          ok++;
-        } catch (e) {
-          patch(item.key, { state: 'error', error: isCmsError(e) || e instanceof Error ? e.message : 'Upload failed' });
-        }
-      }
+            fileName: file.name.trim(),
+            mimeType: file.type || undefined,
+            body: file,
+            onProgress,
+          }),
+        patch,
+      );
       if (batch.some((b) => b.state === 'queued')) await invalidateDocumentRelated(qc, caseId);
       if (ok > 0) toast.success(`${ok} file${ok > 1 ? 's' : ''} uploaded`);
     },
@@ -319,8 +256,41 @@ function UploadPanel({ caseId }: { caseId: string }) {
   );
 }
 
+/**
+ * PDF: the bytes are fetched through a one-time ticket URL (same origin, connect-src 'self') and shown from a blob:
+ * URL — the phone sends X-Frame-Options: DENY on every response, so the ticket URL itself cannot be framed.
+ * Image: <img> straight from the ticket URL (img-src 'self').
+ */
+function usePdfBlobUrl(ticketUrl: string | undefined, enabled: boolean) {
+  const [state, setState] = useState<{ for?: string; url?: string; error?: Error }>({});
+  useEffect(() => {
+    if (!enabled || !ticketUrl) return;
+    let revoked = false;
+    let objectUrl: string | undefined;
+    fetch(ticketUrl, { credentials: 'omit' })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(res.status === 404 || res.status === 410 ? 'The preview link has expired. Close and open the preview again.' : `Could not load the file (HTTP ${res.status}).`);
+        const blob = await res.blob();
+        if (revoked) return;
+        objectUrl = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+        setState({ for: ticketUrl, url: objectUrl });
+      })
+      .catch((e: unknown) => {
+        if (!revoked) setState({ for: ticketUrl, error: e instanceof Error ? e : new Error('Could not load the file.') });
+      });
+    return () => {
+      revoked = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [ticketUrl, enabled]);
+  // results of an earlier ticket (another document) are ignored
+  return enabled && state.for === ticketUrl ? state : {};
+}
+
 function PreviewDialog({ doc, onOpenChange }: { doc: CaseDocumentWithCategory | null; onOpenChange: (o: boolean) => void }) {
-  const url = useSignedUrl(doc && isPreviewable(doc.mime_type) ? doc.storage_path : null, 300);
+  const isPdf = doc?.mime_type === 'application/pdf';
+  const url = useDocumentUrl(doc && isPreviewable(doc.mime_type) ? doc.id : null);
+  const pdf = usePdfBlobUrl(url.data, isPdf);
   return (
     <Dialog open={!!doc} onOpenChange={onOpenChange}>
       <DialogContent wide>
@@ -331,16 +301,26 @@ function PreviewDialog({ doc, onOpenChange }: { doc: CaseDocumentWithCategory | 
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-64">
-          {url.isLoading ? <LoadingBlock rows={4} /> : null}
+          {url.isLoading || (isPdf && url.data && !pdf.url && !pdf.error) ? <LoadingBlock rows={4} /> : null}
           {url.isError ? <ErrorState error={url.error} onRetry={() => void url.refetch()} /> : null}
-          {url.data && doc?.mime_type === 'application/pdf' ? (
-            <iframe src={url.data} title={`Preview of ${doc.file_name}`} className="h-[70vh] w-full rounded border" />
+          {pdf.error ? <ErrorState error={pdf.error} onRetry={() => void url.refetch()} /> : null}
+          {pdf.url && isPdf && doc ? (
+            <iframe src={pdf.url} title={`Preview of ${doc.file_name}`} className="h-[70vh] w-full rounded border" />
           ) : null}
           {url.data && doc?.mime_type.startsWith('image/') ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={url.data} alt={doc.file_name} className="mx-auto max-h-[70vh] rounded border object-contain" />
           ) : null}
         </div>
+        {pdf.url && doc ? (
+          <DialogFooter>
+            <Button asChild variant="outline" size="sm">
+              <a href={pdf.url} target="_blank" rel="noopener noreferrer">
+                <Eye /> Open in new tab
+              </a>
+            </Button>
+          </DialogFooter>
+        ) : null}
       </DialogContent>
     </Dialog>
   );
@@ -430,7 +410,8 @@ export function CaseDocuments({ caseId }: { caseId: string }) {
 
   const download = async (d: CaseDocumentWithCategory) => {
     try {
-      const url = await getSignedUrl(client, d.storage_path, 60, { download: d.file_name });
+      // one-time ticket (valid 5 min) answered with Content-Disposition: attachment
+      const url = await getDocumentUrl(client, d.id, { download: true });
       const a = document.createElement('a');
       a.href = url;
       a.rel = 'noopener';

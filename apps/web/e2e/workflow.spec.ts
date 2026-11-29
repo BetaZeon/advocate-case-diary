@@ -1,14 +1,15 @@
-import { expect, test } from '@playwright/test';
-import { createCase, createCompany, expectInQueue, openQueue, queueRow, rowAction, submitActionDialog, submitCaseForm, uid } from './helpers';
+import { expect, test } from './fixtures';
+import { caseUrl, CASE_URL, createCase, createCompany, expectInQueue, openQueue, queueRow, rowAction, submitActionDialog, submitCaseForm, uid } from './helpers';
 
 const COMPANY = `E2E Insurance ${uid()}`;
 
 test.describe.configure({ mode: 'serial' });
 
-test.beforeAll(async ({ browser }) => {
-  const page = await browser.newPage({ storageState: 'e2e/.auth/state.json' });
+let companyReady = false;
+test.beforeEach(async ({ page }) => {
+  if (companyReady) return;
   await createCompany(page, COMPANY);
-  await page.close();
+  companyReady = true;
 });
 
 test('new case appears in Vakalatnama Pending and Jawabdawa To Be Sent (not Jawabdawa Pending); Vakalatnama received removes it', async ({ page }) => {
@@ -45,7 +46,7 @@ test('Jawabdawa prepared → sent → received moves through the queues', async 
   await rowAction(page, title, 'Jawabdawa Received');
   await expectInQueue(page, 'jawabdawa_pending', title, false);
 
-  await page.goto(`/cases/${id}?tab=tracking`);
+  await page.goto(caseUrl(id, 'tracking'));
   await expect(page.getByTestId('jawabdawa-stage')).toHaveText('Signed Copy Received');
   await expect(page.getByText('India Post')).toBeVisible();
   await page.getByRole('tab', { name: 'Activity' }).click();
@@ -89,7 +90,7 @@ test('Assigned to Another Advocate → Archived → Restore', async ({ page }) =
   await expectInQueue(page, 'registration_pending', title, false);
   await expectInQueue(page, 'archived', title, true);
   await expect(queueRow(page, title).getByText('Assigned to Another Advocate')).toBeVisible();
-  await page.goto(`/cases/${id}?tab=activity`);
+  await page.goto(caseUrl(id, 'activity'));
   await expect(page.getByText(/regional panel advocate/).first()).toBeVisible();
   await openQueue(page, 'archived', title);
 
@@ -98,7 +99,7 @@ test('Assigned to Another Advocate → Archived → Restore', async ({ page }) =
   await expectInQueue(page, 'registration_pending', title, true);
 
   // archive from the detail page requires a reason
-  await page.goto(`/cases/${id}`);
+  await page.goto(caseUrl(id));
   await page.getByRole('button', { name: 'Archive Case' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Confirm' }).click();
@@ -119,7 +120,7 @@ test('duplicate claim number shows a warning and can be overridden', async ({ pa
   await expect(dialog.getByText(code)).toBeVisible();
   await expect(dialog.getByText('Matches on claim number')).toBeVisible();
   await dialog.getByRole('button', { name: 'Create anyway' }).click();
-  await page.waitForURL(/\/cases\/[0-9a-f-]{36}$/);
+  await page.waitForURL(CASE_URL);
   await expect(page.getByRole('heading', { name: second })).toBeVisible();
 });
 
@@ -129,20 +130,20 @@ test('editing a case into a duplicate claim number warns, then saves with "Save 
   const second = `E2E EditDup B ${uid()}`;
   const { id } = await createCase(page, { title: second, claimant: 'Dup Claimant', company: COMPANY, claimNumber: `CLM-${uid()}` });
 
-  await page.goto(`/cases/${id}/edit`);
+  await page.goto(`/cases/edit/?id=${id}`);
   await page.getByLabel('Claim number', { exact: true }).fill(claim.toLowerCase());
   await page.getByRole('button', { name: 'Save changes' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('Possible duplicate case')).toBeVisible();
   await expect(dialog.getByText(firstCode)).toBeVisible();
   await dialog.getByRole('button', { name: 'Save anyway' }).click();
-  await page.waitForURL(new RegExp(`/cases/${id}$`));
+  await page.waitForURL((u) => u.pathname === '/cases/view/' && u.searchParams.get('id') === id);
   await page.getByRole('tab', { name: 'Activity' }).click();
   await expect(page.getByText(/Case details updated: claim_number/)).toBeVisible();
 });
 
 test('required fields show field-level errors', async ({ page }) => {
-  await page.goto('/cases/new');
+  await page.goto('/cases/new/');
   await page.getByRole('button', { name: 'Create case' }).click();
   await expect(page.getByText('Select a company')).toBeVisible();
   await expect(page.getByText('Case title is required')).toBeVisible();
@@ -153,7 +154,7 @@ test('dashboard counts update after an action', async ({ page }) => {
   const title = `E2E Dash ${uid()} vs Insurer`;
   await createCase(page, { title, claimant: `Claimant ${uid()}`, company: COMPANY });
 
-  await page.goto('/dashboard');
+  await page.goto('/dashboard/');
   const vak = page.getByTestId('count-value-vakalatnama_pending');
   await expect(vak).toHaveText(/^\d+$/);
   const before = Number(await vak.textContent());
@@ -167,18 +168,18 @@ test('dashboard counts update after an action', async ({ page }) => {
   await page.getByRole('link', { name: /^Dashboard$/ }).click();
   await expect(page.getByTestId('count-value-vakalatnama_pending')).toHaveText(String(before - 1));
   await page.getByTestId('count-vakalatnama_pending').click();
-  await page.waitForURL('**/queues/vakalatnama_pending');
+  await page.waitForURL('**/queues/vakalatnama_pending/');
 });
 
 test('global search finds a case by claimant name', async ({ page }) => {
   const claimant = `Ramesh Searchable ${uid()}`;
   const title = `E2E Search ${uid()} vs Insurer`;
   await createCase(page, { title, claimant, company: COMPANY });
-  await page.goto('/dashboard');
+  await page.goto('/dashboard/');
   const search = page.getByRole('searchbox', { name: 'Search cases' });
   await search.fill(claimant);
   await search.press('Enter');
-  await page.waitForURL(/\/cases\?q=/);
+  await page.waitForURL(/\/cases\/\?q=/);
   await expect(queueRow(page, title)).toHaveCount(1);
   await expect(page.locator('tbody tr')).toHaveCount(1);
 });

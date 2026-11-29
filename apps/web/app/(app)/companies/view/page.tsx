@@ -1,17 +1,17 @@
 'use client';
-import { Suspense, use, useMemo } from 'react';
+import { Suspense, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { formatDateTime } from '@cms/shared';
 import { useCompany, useCompanyCaseCount } from '@cms/api';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
-import { ErrorState, LoadingBlock, PageHeader } from '@/components/app/states';
+import { EmptyState, ErrorState, LoadingBlock, PageHeader } from '@/components/app/states';
 import { CompanyActions } from '@/components/app/company-actions';
 import { CaseTable } from '@/components/app/case-table';
 
-export default function CompanyDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+function CompanyDetail({ id }: { id: string }) {
   const q = useCompany(id);
   const count = useCompanyCaseCount(id);
   const fixed = useMemo(() => ({ company_id: id }), [id]);
@@ -29,7 +29,7 @@ export default function CompanyDetailPage({ params }: { params: Promise<{ id: st
   ];
   return (
     <div className="flex flex-col gap-4">
-      <Link href="/companies" className="inline-flex items-center gap-1 text-sm text-primary hover:underline">
+      <Link href="/companies/" className="inline-flex items-center gap-1 text-sm text-primary hover:underline">
         <ArrowLeft className="size-4" /> All companies
       </Link>
       <PageHeader
@@ -40,7 +40,7 @@ export default function CompanyDetailPage({ params }: { params: Promise<{ id: st
           </span>
         }
         description={count.data !== undefined ? `${count.data} case${count.data === 1 ? '' : 's'}` : undefined}
-        actions={<CompanyActions company={c} afterDelete="/companies" asButtons />}
+        actions={<CompanyActions company={c} afterDelete="/companies/" asButtons />}
       />
       <Card>
         <CardContent className="p-4">
@@ -59,5 +59,20 @@ export default function CompanyDetailPage({ params }: { params: Promise<{ id: st
         <CaseTable queue="all" fixedFilters={fixed} emptyTitle="No cases for this company yet" />
       </Suspense>
     </div>
+  );
+}
+
+function CompanyFromQuery() {
+  const id = useSearchParams().get('id');
+  if (!id) return <EmptyState title="No company selected" />;
+  return <CompanyDetail key={id} id={id} />;
+}
+
+/** /companies/view/?id=… */
+export default function CompanyDetailPage() {
+  return (
+    <Suspense fallback={<LoadingBlock rows={8} />}>
+      <CompanyFromQuery />
+    </Suspense>
   );
 }

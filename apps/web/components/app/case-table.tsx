@@ -17,6 +17,7 @@ import { RowActions } from './case-actions';
 import { CaseFilterPanel, activeFilterCount, filtersFromParams } from './case-filters';
 import { EmptyState, ErrorState, LoadingBlock } from './states';
 import { Pagination } from './pagination';
+import { caseHref } from '@/lib/routes';
 
 const AGEING_QUEUES = new Set<QueueName>(['vakalatnama_pending', 'jawabdawa_to_send', 'jawabdawa_pending', 'registration_pending']);
 const SORTABLE = new Set<string>([
@@ -83,7 +84,7 @@ export function CaseTable({
         id: 'case_code',
         header: 'Case ID',
         cell: ({ row }) => (
-          <Link href={`/cases/${row.original.id}`} className="whitespace-nowrap font-mono text-xs font-semibold text-primary hover:underline">
+          <Link href={caseHref(row.original.id)} className="whitespace-nowrap font-mono text-xs font-semibold text-primary hover:underline">
             {row.original.case_code}
           </Link>
         ),
@@ -94,7 +95,7 @@ export function CaseTable({
         header: 'Title',
         cell: ({ row }) => (
           <div className="min-w-48 max-w-72">
-            <Link href={`/cases/${row.original.id}`} className="line-clamp-2 font-medium text-slate-900 hover:underline">
+            <Link href={caseHref(row.original.id)} className="line-clamp-2 font-medium text-slate-900 hover:underline">
               {row.original.case_title}
             </Link>
             <span className="block truncate text-xs text-muted-foreground">Claimant: {row.original.claimant_name}</span>

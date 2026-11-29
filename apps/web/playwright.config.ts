@@ -1,13 +1,22 @@
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = Number(process.env.PORT ?? 3000);
+const here = dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.E2E_PORT ?? 8787);
 const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${PORT}`;
 
 /**
- * E2E against the Next.js dev server + local Supabase (`pnpm exec supabase start`).
- * Tests are self-contained (each creates uniquely named companies/cases), so no DB reset is required.
- * They run serially because several assert on global dashboard/queue counts.
+ * E2E against the phone simulator (apps/devserver) serving the static export (apps/web/out) + /api on :8787, with
+ * fresh seeded demo data in e2e/.tmp/devdata and the fixed pairing code 123456.
+ *   pnpm --filter web e2e                 builds the export first
+ *   E2E_SKIP_BUILD=1 pnpm --filter web e2e  reuses an existing out/
+ * Tests are self-contained (unique names) and run serially because some assert on global counts.
  */
+const outDir = join(here, 'out');
+const dataDir = join(here, 'e2e', '.tmp', 'devdata');
+const build = process.env.E2E_SKIP_BUILD ? '' : 'pnpm run build && ';
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
@@ -22,20 +31,16 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     actionTimeout: 15_000,
     navigationTimeout: 45_000,
+    acceptDownloads: true,
   },
-  projects: [
-    { name: 'setup', testMatch: /auth\.setup\.ts/ },
-    {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'], storageState: 'e2e/.auth/state.json' },
-      dependencies: ['setup'],
-      testIgnore: /auth\.setup\.ts/,
-    },
-  ],
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
-    command: 'pnpm dev',
-    url: baseURL,
-    reuseExistingServer: true,
-    timeout: 180_000,
+    command: `${build}pnpm --filter devserver start --fresh --static "${outDir}" --data "${dataDir}"`,
+    cwd: here,
+    env: { CMS_DEV_PAIRING_CODE: '123456', PORT: String(PORT) },
+    url: `${baseURL}/api/health`,
+    reuseExistingServer: !process.env.CI,
+    timeout: 300_000,
+    stdout: 'pipe',
   },
 });

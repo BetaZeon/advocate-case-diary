@@ -1,12 +1,16 @@
 'use client';
 import { useCallback } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { normalizePath } from './routes';
 
 /** Read/merge URL search params (null/'' removes a key). Uses router.replace to avoid history spam. */
 export function useUrlState() {
   const params = useSearchParams();
   const router = useRouter();
-  const pathname = usePathname();
+  const raw = usePathname();
+  // static export uses trailingSlash: always navigate to the directory form (/queues/x/?q=…)
+  const path = normalizePath(raw);
+  const pathname = path === '/' ? '/' : `${path}/`;
   const set = useCallback(
     (patch: Record<string, string | number | null | undefined>, opts: { resetPage?: boolean } = {}) => {
       const next = new URLSearchParams(params.toString());

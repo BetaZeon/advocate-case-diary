@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { EmptyState, ErrorState, LoadingBlock, PageHeader } from '@/components/app/states';
 import { CompanyDialog } from '@/components/app/company-dialog';
 import { CompanyActions } from '@/components/app/company-actions';
+import { companyHref } from '@/lib/routes';
 
 export default function CompaniesPage() {
   const [search, setSearch] = useState('');
@@ -86,7 +87,7 @@ export default function CompaniesPage() {
                 return (
                   <TableRow key={c.id} data-company-name={c.name}>
                     <TableCell>
-                      <Link href={`/companies/${c.id}`} className="font-medium text-slate-900 hover:text-primary hover:underline">
+                      <Link href={companyHref(c.id)} className="font-medium text-slate-900 hover:text-primary hover:underline">
                         {c.name}
                       </Link>
                       {c.email ? <span className="block text-xs text-muted-foreground">{c.email}</span> : null}

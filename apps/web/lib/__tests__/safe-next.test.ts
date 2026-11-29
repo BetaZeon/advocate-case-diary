@@ -5,7 +5,7 @@ const ORIGIN = 'https://cms.example.in';
 
 describe('safeNext', () => {
   it.each([
-    ['/cases/123?tab=documents#x', '/cases/123?tab=documents#x'],
+    ['/cases/view/?id=123&tab=documents#x', '/cases/view/?id=123&tab=documents#x'],
     ['/dashboard', '/dashboard'],
     ['/queues/vakalatnama_pending?q=ram%20kumar', '/queues/vakalatnama_pending?q=ram%20kumar'],
     ['/a/../settings', '/settings'],
@@ -30,7 +30,7 @@ describe('safeNext', () => {
     'dashboard',
     ' /dashboard',
     `/${'a'.repeat(3000)}`,
-  ])('falls back to /dashboard for %j', (input) => {
-    expect(safeNext(input as string | null | undefined, ORIGIN)).toBe('/dashboard');
+  ])('falls back to /dashboard/ for %j', (input) => {
+    expect(safeNext(input as string | null | undefined, ORIGIN)).toBe('/dashboard/');
   });
 });

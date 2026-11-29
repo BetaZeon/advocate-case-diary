@@ -1,11 +1,12 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock } from 'lucide-react';
-import { useSignOut } from '@cms/api';
+import { useCmsClient, useLogout } from '@cms/api';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   IDLE_CHANNEL,
+  KEEPALIVE_MS,
   IDLE_OVERRIDE_KEY,
   LAST_ACTIVITY_KEY,
   effectiveTimeout,
@@ -21,8 +22,11 @@ function readLast(): number {
 }
 
 /**
- * Signs the advocate out after IDLE_TIMEOUT_MS without activity (mouse, keyboard, touch, scroll, tab becoming visible)
- * in ANY open tab, with a "Stay signed in" warning shortly before. Mounted once inside the signed-in app shell.
+ * Disconnects this browser from the phone after IDLE_TIMEOUT_MS without activity (mouse, keyboard, touch, scroll, tab
+ * becoming visible) in ANY open tab, with a "Stay connected" warning shortly before. The phone independently expires
+ * tokens after 30 idle minutes (PHONE_SERVER_DEFAULTS.tokenIdleMinutes); while the advocate is active this component
+ * pings GET /api/session at most every KEEPALIVE_MS so the phone's idle clock follows real activity, not just the
+ * background long-poll. Mounted once inside the paired app shell.
  */
 export function IdleTimeout({ onExpire, onSignedOut }: { onExpire?: () => void; onSignedOut: () => void }) {
   const [remaining, setRemaining] = useState<number | null>(null);
@@ -31,7 +35,9 @@ export function IdleTimeout({ onExpire, onSignedOut }: { onExpire?: () => void; 
   const warningOpen = useRef(false);
   const done = useRef(false);
   const channel = useRef<BroadcastChannel | null>(null);
-  const signOut = useSignOut();
+  const client = useCmsClient();
+  const lastPing = useRef(0);
+  const signOut = useLogout();
   const signOutRef = useRef(signOut.mutate);
   const onSignedOutRef = useRef(onSignedOut);
   const onExpireRef = useRef(onExpire);
@@ -47,7 +53,12 @@ export function IdleTimeout({ onExpire, onSignedOut }: { onExpire?: () => void; 
     lastWrite.current = now;
     window.localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
     channel.current?.postMessage({ type: 'activity', at: now });
-  }, []);
+    if (now - lastPing.current >= KEEPALIVE_MS) {
+      lastPing.current = now;
+      // keep the phone-side token alive while the advocate is actually working (401 → app shell sends to /pair)
+      client.auth.checkSession().catch(() => undefined);
+    }
+  }, [client]);
 
   const expire = useCallback((broadcast: boolean) => {
     if (done.current) return;
@@ -73,6 +84,7 @@ export function IdleTimeout({ onExpire, onSignedOut }: { onExpire?: () => void; 
 
   useEffect(() => {
     timeout.current = effectiveTimeout(window.localStorage.getItem(IDLE_OVERRIDE_KEY));
+    lastPing.current = Date.now();
     // a fresh tab / sign-in counts as activity unless another tab is already tracking a more recent one
     if (!window.localStorage.getItem(LAST_ACTIVITY_KEY) || idlePhase(Date.now(), readLast(), timeout.current).phase === 'expired') {
       record(true);
@@ -125,16 +137,16 @@ export function IdleTimeout({ onExpire, onSignedOut }: { onExpire?: () => void; 
             <Clock className="size-5 text-amber-600" aria-hidden /> Still there?
           </DialogTitle>
           <DialogDescription>
-            For security you will be signed out in <span data-testid="idle-seconds">{seconds}</span> second{seconds === 1 ? '' : 's'} because
+            For security this browser will be disconnected from your phone in <span data-testid="idle-seconds">{seconds}</span> second{seconds === 1 ? '' : 's'} because
             of inactivity.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={() => expire(true)}>
-            Sign out now
+            Disconnect now
           </Button>
           <Button onClick={stay} autoFocus>
-            Stay signed in
+            Stay connected
           </Button>
         </DialogFooter>
       </DialogContent>

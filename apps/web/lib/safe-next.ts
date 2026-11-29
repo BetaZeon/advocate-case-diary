@@ -1,10 +1,10 @@
-const FALLBACK = '/dashboard';
+const FALLBACK = '/dashboard/';
 
 /**
- * Post-login redirect target from the `?next=` param, restricted to this origin.
+ * Post-pairing redirect target from the `?next=` param, restricted to this origin.
  * Rejects backslashes and control characters (browsers treat `/\evil.com` and `/\t/evil.com` as
  * protocol-relative), resolves the value against `origin`, requires the same origin and returns only
- * pathname + search + hash. Anything else → '/dashboard'.
+ * pathname + search + hash. Anything else → '/dashboard/'.
  */
 export function safeNext(next: string | null | undefined, origin: string): string {
   if (!next || next.length > 2048) return FALLBACK;

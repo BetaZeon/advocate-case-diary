@@ -11,6 +11,7 @@ import { EmptyState, ErrorState, LoadingBlock, PageHeader } from '@/components/a
 import { Pagination } from '@/components/app/pagination';
 import { useUrlState } from '@/lib/use-url-state';
 import { cn } from '@/lib/utils';
+import { caseHref } from '@/lib/routes';
 
 function NotificationsInner() {
   const router = useRouter();
@@ -59,7 +60,7 @@ function NotificationsInner() {
                   disabled={!n.case_id}
                   onClick={() => {
                     if (!n.read_at) markRead.mutate(n.id);
-                    if (n.case_id) router.push(`/cases/${n.case_id}`);
+                    if (n.case_id) router.push(caseHref(n.case_id));
                   }}
                 >
                   <span className={cn('block text-sm', !n.read_at ? 'font-semibold text-slate-900' : 'text-slate-700')}>{n.title}</span>

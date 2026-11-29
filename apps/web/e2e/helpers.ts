@@ -1,20 +1,13 @@
 import { expect, type Page } from '@playwright/test';
 
-export const ADVOCATE = { email: 'advocate@example.com', password: 'Password123!' };
-
 export function uid(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
 }
 
-export async function login(page: Page, email = ADVOCATE.email, password = ADVOCATE.password) {
-  await page.goto('/login');
-  await page.getByLabel('Email or mobile number').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-}
+export const CASE_URL = /\/cases\/view\/\?id=([0-9a-f-]{36})$/;
 
 export async function createCompany(page: Page, name: string) {
-  await page.goto('/companies');
+  await page.goto('/companies/');
   await page.getByRole('button', { name: 'Add company' }).first().click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Company name').fill(name);
@@ -35,7 +28,7 @@ export interface NewCase {
 
 /** Fills and submits the New Case form. Does not wait for navigation (duplicate dialog may appear). */
 export async function submitCaseForm(page: Page, c: NewCase) {
-  await page.goto('/cases/new');
+  await page.goto('/cases/new/');
   await page.getByLabel('Company', { exact: true }).selectOption({ label: c.company });
   if (c.appointmentDate) await page.getByLabel('Appointment date', { exact: true }).fill(c.appointmentDate);
   await page.getByLabel('Case title', { exact: true }).fill(c.title);
@@ -46,22 +39,28 @@ export async function submitCaseForm(page: Page, c: NewCase) {
   await page.getByRole('button', { name: 'Create case' }).click();
 }
 
-/** Creates a case via the UI and returns its id + code (lands on the case detail page). */
+export function caseIdFromUrl(page: Page): string {
+  return new URL(page.url()).searchParams.get('id') ?? '';
+}
+
+/** Creates a case via the UI and returns its id + code (lands on /cases/view/?id=…). */
 export async function createCase(page: Page, c: NewCase): Promise<{ id: string; code: string }> {
   await submitCaseForm(page, c);
-  await page.waitForURL(/\/cases\/[0-9a-f-]{36}$/);
+  await page.waitForURL(CASE_URL);
   const code = (await page.getByTestId('case-code').textContent())?.trim() ?? '';
-  const id = page.url().split('/').pop() ?? '';
+  const id = caseIdFromUrl(page);
   expect(code).toMatch(/^CMS-\d{4}-\d+$/);
   return { id, code };
 }
+
+export const caseUrl = (id: string, tab?: string) => `/cases/view/?id=${id}${tab ? `&tab=${tab}` : ''}`;
 
 export function queueRow(page: Page, title: string) {
   return page.locator('tbody tr', { hasText: title });
 }
 
 export async function openQueue(page: Page, queue: string, search: string) {
-  await page.goto(`/queues/${queue}?q=${encodeURIComponent(search)}`);
+  await page.goto(`/queues/${queue}/?q=${encodeURIComponent(search)}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 }
 
@@ -76,7 +75,6 @@ export async function expectInQueue(page: Page, queue: string, title: string, pr
   }
 }
 
-/** Clicks a row action button in the current list and submits the action dialog. */
 export interface ActionOpts {
   /** Select option label of the Reason dropdown (archive / close). */
   reason?: string;
@@ -85,6 +83,7 @@ export interface ActionOpts {
   assignReason?: string;
 }
 
+/** Clicks a row action button in the current list and submits the action dialog. */
 export async function rowAction(page: Page, title: string, actionName: string, opts: ActionOpts = {}) {
   const row = queueRow(page, title);
   await row.getByRole('button', { name: actionName }).click();

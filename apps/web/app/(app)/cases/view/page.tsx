@@ -1,5 +1,5 @@
 'use client';
-import { Suspense, use, useState } from 'react';
+import { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Activity, ArrowLeft, FileText, Info, Pencil, Route } from 'lucide-react';
@@ -14,6 +14,8 @@ import { ActionDialog } from '@/components/app/action-dialog';
 import { CaseOverview, CaseTracking } from '@/components/app/case-overview';
 import { CaseDocuments } from '@/components/app/case-documents';
 import { CaseActivityTimeline } from '@/components/app/case-activity';
+import { EmptyState } from '@/components/app/states';
+import { caseEditHref, caseHref, type CaseTab } from '@/lib/routes';
 
 const TABS = ['overview', 'tracking', 'documents', 'activity'] as const;
 const DESTRUCTIVE = new Set<CaseAction>(['archive_case', 'close_case', 'assign_to_other_advocate']);
@@ -60,7 +62,7 @@ function CaseDetailInner({ id }: { id: string }) {
               </p>
             </div>
             <Button asChild variant="outline" size="sm">
-              <Link href={`/cases/${c.id}/edit`}>
+              <Link href={caseEditHref(c.id)}>
                 <Pencil /> Edit case
               </Link>
             </Button>
@@ -115,7 +117,7 @@ function CaseDetailInner({ id }: { id: string }) {
         </CardContent>
       </Card>
 
-      <Tabs value={tab} onValueChange={(v) => router.replace(`/cases/${id}?tab=${v}`, { scroll: false })}>
+      <Tabs value={tab} onValueChange={(v) => router.replace(caseHref(id, v as CaseTab), { scroll: false })}>
         <TabsList>
           <TabsTrigger value="overview">
             <Info className="size-4" /> Overview
@@ -149,11 +151,17 @@ function CaseDetailInner({ id }: { id: string }) {
   );
 }
 
-export default function CaseDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+function CaseDetailFromQuery() {
+  const id = useSearchParams().get('id');
+  if (!id) return <EmptyState title="No case selected" description="Open a case from one of the lists." />;
+  return <CaseDetailInner key={id} id={id} />;
+}
+
+/** /cases/view/?id=…&tab=… (static export: the case id is a query param). */
+export default function CaseDetailPage() {
   return (
     <Suspense fallback={<LoadingBlock rows={10} />}>
-      <CaseDetailInner id={id} />
+      <CaseDetailFromQuery />
     </Suspense>
   );
 }

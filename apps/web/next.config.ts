@@ -1,20 +1,18 @@
 import type { NextConfig } from 'next';
 
-// Content-Security-Policy is set per request with a nonce in middleware.ts (lib/csp.ts).
-const securityHeaders = [
-  { key: 'X-Content-Type-Options', value: 'nosniff' },
-  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-  { key: 'X-Frame-Options', value: 'DENY' },
-  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
-];
-
+/**
+ * Static export (phone-server edition): `next build` writes plain files to out/, which the phone (APK assets `web/`)
+ * or apps/devserver serves. No server runtime, so no middleware, headers(), rewrites or image optimisation.
+ * Security headers incl. the hash-based CSP come from out/_headers.json (scripts/generate-headers.mjs) and the
+ * phone's own response headers.
+ */
 const nextConfig: NextConfig = {
+  output: 'export',
+  trailingSlash: true,
+  images: { unoptimized: true },
   reactStrictMode: true,
   poweredByHeader: false,
-  transpilePackages: ['@cms/shared', '@cms/api', '@cms/db-types'],
-  async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
-  },
+  transpilePackages: ['@cms/shared', '@cms/api'],
 };
 
 export default nextConfig;

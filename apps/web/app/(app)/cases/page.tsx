@@ -14,7 +14,7 @@ export default function AllCasesPage() {
         description="Every case, including archived and closed ones. Search and filter to find a case."
         actions={
           <Button asChild>
-            <Link href="/cases/new">
+            <Link href="/cases/new/">
               <Plus /> New Case
             </Link>
           </Button>

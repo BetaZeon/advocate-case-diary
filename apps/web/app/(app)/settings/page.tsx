@@ -1,17 +1,19 @@
 'use client';
 import { useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { z } from 'zod';
 import { toast } from 'sonner';
-import { DEFAULT_REMINDER_THRESHOLDS, profilePhoneSchema, settingsSchema } from '@cms/shared';
-import { useProfile, useSession, useSetProfilePhone, useSettings, useUpdateSettings } from '@cms/api';
+import { DEFAULT_REMINDER_THRESHOLDS, PHONE_SERVER_DEFAULTS, formatDateTime, settingsSchema } from '@cms/shared';
+import { profileUpdateSchema, useProfile, useSettings, useUpdateProfile, useUpdateSettings } from '@cms/api';
+import { getCmsClient } from '@/lib/cms-client';
+import { useClientValue } from '@/lib/use-client-value';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Field } from '@/components/ui/field';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ErrorState, LoadingBlock, PageHeader } from '@/components/app/states';
-import { SignedInChangePasswordForm } from '@/components/app/change-password-form';
 
 type In = z.input<typeof settingsSchema>;
 type Out = z.output<typeof settingsSchema>;
@@ -50,45 +52,97 @@ function ThresholdsForm() {
   );
 }
 
-type PhoneIn = z.input<typeof profilePhoneSchema>;
+type ProfileIn = z.input<typeof profileUpdateSchema>;
 
-/** Mobile number used for phone + password login (stored as E.164 by rpc set_profile_phone). */
-function PhoneForm({ current }: { current: string | null }) {
-  const setPhone = useSetProfilePhone();
-  const form = useForm<PhoneIn>({ resolver: zodResolver(profilePhoneSchema), defaultValues: { phone: current ?? '' } });
+/** The advocate's name / email / mobile (shown on reports and in the phone app). */
+function ProfileForm() {
+  const profile = useProfile();
+  const update = useUpdateProfile();
+  const form = useForm<ProfileIn>({ resolver: zodResolver(profileUpdateSchema), defaultValues: { full_name: '', email: '', phone: '' } });
   useEffect(() => {
-    form.reset({ phone: current ?? '' });
-  }, [current, form]);
-  const onSubmit = form.handleSubmit((v) =>
-    setPhone.mutate(v.phone.trim() || null, {
-      onSuccess: (stored) => {
-        form.reset({ phone: stored ?? '' });
-        toast.success(stored ? `Mobile number saved: ${stored}` : 'Mobile number removed');
+    if (profile.data) form.reset({ full_name: profile.data.full_name ?? '', email: profile.data.email ?? '', phone: profile.data.phone ?? '' });
+  }, [profile.data, form]);
+  if (profile.isLoading) return <LoadingBlock rows={3} />;
+  if (profile.isError) return <ErrorState error={profile.error} onRetry={() => void profile.refetch()} />;
+  const { errors } = form.formState;
+  const onSubmit = form.handleSubmit(() => {
+    const v = form.getValues();
+    update.mutate(
+      { full_name: v.full_name ?? '', email: v.email ?? '', phone: v.phone ?? '' },
+      {
+        onSuccess: (p) => {
+          form.reset({ full_name: p.full_name ?? '', email: p.email ?? '', phone: p.phone ?? '' });
+          toast.success('Profile saved');
+        },
+        onError: (e) => {
+          const fe = e.fieldErrors ?? {};
+          let focused = false;
+          for (const k of ['full_name', 'email', 'phone'] as const) {
+            const msg = fe[k]?.[0];
+            if (msg) {
+              form.setError(k, { message: msg }, { shouldFocus: !focused });
+              focused = true;
+            }
+          }
+          if (!focused) toast.error(e.message);
+        },
       },
-      onError: (e) => form.setError('phone', { message: e.message }, { shouldFocus: true }),
-    }),
-  );
+    );
+  });
   return (
-    <form onSubmit={onSubmit} noValidate className="flex max-w-md flex-col gap-3 sm:flex-row sm:items-end">
-      <Field
-        id="profile-phone"
-        label="Mobile number"
-        hint="Used to sign in with mobile number + password. 10-digit Indian numbers get +91."
-        error={form.formState.errors.phone?.message}
-        className="flex-1"
-      >
-        {(p) => <Input {...p} type="tel" inputMode="tel" autoComplete="tel" placeholder="98765 43210" {...form.register('phone')} />}
-      </Field>
-      <Button type="submit" variant="outline" disabled={setPhone.isPending}>
-        {setPhone.isPending ? 'Saving…' : 'Save number'}
-      </Button>
+    <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Field id="profile-name" label="Advocate name" error={errors.full_name?.message}>
+          {(p) => <Input {...p} autoComplete="name" maxLength={120} {...form.register('full_name')} />}
+        </Field>
+        <Field id="profile-email" label="Email" error={errors.email?.message}>
+          {(p) => <Input {...p} type="email" autoComplete="email" maxLength={254} {...form.register('email')} />}
+        </Field>
+        <Field id="profile-phone" label="Mobile number" hint="10-digit Indian numbers get +91." error={errors.phone?.message}>
+          {(p) => <Input {...p} type="tel" inputMode="tel" autoComplete="tel" placeholder="98765 43210" {...form.register('phone')} />}
+        </Field>
+      </div>
+      <div>
+        <Button type="submit" disabled={update.isPending}>
+          {update.isPending ? 'Saving…' : 'Save profile'}
+        </Button>
+      </div>
     </form>
   );
 }
 
+/** Where this portal is served from and which paired device this browser is. */
+function ConnectionInfo() {
+  const host = useClientValue(() => window.location.host, '');
+  const session = useQuery({ queryKey: ['web', 'session'], queryFn: () => getCmsClient().session(), staleTime: 60_000, retry: false });
+  const device = session.data;
+  const rows: [string, string][] = [
+    ['Phone address', host || '—'],
+    ['This computer', device?.name || '—'],
+    ['Connected since', device ? formatDateTime(device.paired_at) : '—'],
+  ];
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <dl className="grid gap-3 sm:grid-cols-3">
+        {rows.map(([k, v]) => (
+          <div key={k}>
+            <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{k}</dt>
+            <dd className="mt-0.5 break-words" data-testid={k === 'Phone address' ? 'phone-address' : undefined}>
+              {v}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-muted-foreground">
+        All case data and documents are stored on your phone. This browser keeps only a temporary key for this tab; it is
+        disconnected after {PHONE_SERVER_DEFAULTS.tokenIdleMinutes} minutes without activity, or when you click Disconnect. To
+        remove this computer for good, use the phone’s Web portal screen.
+      </p>
+    </div>
+  );
+}
+
 export default function SettingsPage() {
-  const profile = useProfile();
-  const { user } = useSession();
   return (
     <div className="flex flex-col gap-5">
       <PageHeader title="Settings" />
@@ -101,42 +155,21 @@ export default function SettingsPage() {
           <ThresholdsForm />
         </CardContent>
       </Card>
-      <Card id="password">
+      <Card>
         <CardHeader>
-          <CardTitle>Change password</CardTitle>
+          <CardTitle>Profile</CardTitle>
+          <CardDescription>Your name and contact details, used on reports.</CardDescription>
         </CardHeader>
-        <CardContent className="max-w-md">
-          <SignedInChangePasswordForm />
+        <CardContent>
+          <ProfileForm />
         </CardContent>
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle>Profile</CardTitle>
+          <CardTitle>About this connection</CardTitle>
         </CardHeader>
         <CardContent>
-          {profile.isLoading ? (
-            <LoadingBlock rows={2} />
-          ) : (
-            <dl className="grid gap-3 sm:grid-cols-3">
-              <div>
-                <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Name</dt>
-                <dd className="text-sm">{profile.data?.full_name || '—'}</dd>
-              </div>
-              <div>
-                <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Email</dt>
-                <dd className="text-sm">{profile.data?.email || user?.email || '—'}</dd>
-              </div>
-              <div>
-                <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Mobile</dt>
-                <dd className="text-sm" data-testid="profile-phone-value">{profile.data?.phone || '—'}</dd>
-              </div>
-            </dl>
-          )}
-          {!profile.isLoading ? (
-            <div className="mt-4 border-t pt-4">
-              <PhoneForm current={profile.data?.phone ?? null} />
-            </div>
-          ) : null}
+          <ConnectionInfo />
         </CardContent>
       </Card>
     </div>

@@ -1,0 +1,172 @@
+'use client';
+import { Suspense, useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Link2, Smartphone, WifiOff } from 'lucide-react';
+import { PHONE_SERVER_DEFAULTS } from '@cms/shared';
+import { useAuthState, useCmsClient, usePair, type CmsError } from '@cms/api';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Field } from '@/components/ui/field';
+import { safeNext } from '@/lib/safe-next';
+import { deviceNameFromUserAgent } from '@/lib/device-name';
+import { useClientValue } from '@/lib/use-client-value';
+
+const CODE_LENGTH = PHONE_SERVER_DEFAULTS.pairingCodeLength;
+
+const digitsOnly = (v: string) => v.replace(/\D/g, '').slice(0, CODE_LENGTH);
+
+function NetworkTips() {
+  return (
+    <ul className="mt-1 list-disc pl-5 text-xs">
+      <li>Keep this computer on the same Wi-Fi as the phone, or connect it to the phone’s hotspot.</li>
+      <li>On the phone, open Case Diary → Web portal and make sure it is started.</li>
+      <li>Type the address exactly as shown on the phone, e.g. http://192.168.43.1:8080.</li>
+    </ul>
+  );
+}
+
+function PairError({ error }: { error: CmsError }) {
+  if (error.code === 'NETWORK') {
+    return (
+      <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+        <p className="flex items-center gap-1.5 font-medium">
+          <WifiOff className="size-4" aria-hidden /> Cannot reach your phone.
+        </p>
+        <NetworkTips />
+      </div>
+    );
+  }
+  let text = error.message;
+  if (error.code === 'TOO_MANY_ATTEMPTS') {
+    const minutes = Math.max(1, Math.ceil((error.retryAfterSeconds ?? PHONE_SERVER_DEFAULTS.pairingLockMinutes * 60) / 60));
+    text = `Too many wrong codes. Pairing is locked — try again in ${minutes} minute${minutes === 1 ? '' : 's'} with the new code shown on your phone.`;
+  } else if (error.code === 'AUTH') {
+    text = 'That code is not correct. Check the code on your phone’s Web portal screen and try again.';
+  }
+  return (
+    <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+      {text}
+    </div>
+  );
+}
+
+const NOTICES: Record<string, string> = {
+  idle: 'You were disconnected after 30 minutes of inactivity. Enter the code shown on your phone to reconnect.',
+  expired: 'Your connection to the phone has ended. Enter the code shown on your phone to reconnect.',
+  logout: 'This browser is disconnected from your phone.',
+};
+
+function PairForm() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const client = useCmsClient();
+  const state = useAuthState();
+  const origin = useClientValue(() => window.location.origin, 'http://localhost');
+  const host = useClientValue(() => window.location.host, '');
+  const defaultDeviceName = useClientValue(() => deviceNameFromUserAgent(navigator.userAgent), '');
+  const [code, setCode] = useState('');
+  /** null = not edited: use the name derived from the user agent. */
+  const [editedName, setDeviceName] = useState<string | null>(null);
+  const deviceName = editedName ?? defaultDeviceName;
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const pair = usePair();
+  const reason = params.get('reason');
+  const notice = reason ? NOTICES[reason] : undefined;
+  const next = safeNext(params.get('next'), origin);
+
+  // already paired (e.g. opened /pair in a paired tab): verify, then go on
+  useEffect(() => {
+    if (state === 'unknown') client.auth.checkSession().catch(() => undefined);
+    if (state === 'paired' && !pair.isPending) router.replace(next);
+  }, [state, client, router, next, pair.isPending]);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (code.length !== CODE_LENGTH) {
+      setCodeError(`Enter the ${CODE_LENGTH}-digit code shown on your phone`);
+      codeRef.current?.focus();
+      return;
+    }
+    setCodeError(null);
+    pair.mutate(
+      { code, deviceName: deviceName.trim() || undefined },
+      {
+        onSuccess: () => router.replace(next),
+        onError: () => {
+          setCode('');
+          codeRef.current?.focus();
+        },
+      },
+    );
+  };
+
+  const onPaste = (e: ClipboardEvent<HTMLInputElement>) => {
+    const pasted = digitsOnly(e.clipboardData.getData('text'));
+    if (!pasted) return;
+    e.preventDefault();
+    setCode(pasted);
+    setCodeError(null);
+  };
+
+  return (
+    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+      <div>
+        <h1 className="flex items-center gap-2 text-lg font-semibold">
+          <Smartphone className="size-5 text-primary" aria-hidden /> Connect to your phone
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          On your phone open <span className="font-medium text-slate-700">Case Diary → Web portal</span> and enter the {CODE_LENGTH}-digit code shown
+          there.
+        </p>
+      </div>
+      {notice && !pair.error ? (
+        <div role="status" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          {notice}
+        </div>
+      ) : null}
+      {pair.error ? <PairError error={pair.error} /> : null}
+      <Field id="pair-code" label="Pairing code" error={codeError ?? undefined} required>
+        {(p) => (
+          <Input
+            {...p}
+            ref={codeRef}
+            value={code}
+            onChange={(e) => {
+              setCode(digitsOnly(e.target.value));
+              setCodeError(null);
+            }}
+            onPaste={onPaste}
+            autoFocus
+            inputMode="numeric"
+            pattern="[0-9]*"
+            autoComplete="one-time-code"
+            maxLength={CODE_LENGTH}
+            placeholder={'•'.repeat(CODE_LENGTH)}
+            className="h-12 text-center font-mono text-2xl tracking-[0.5em]"
+          />
+        )}
+      </Field>
+      <Field id="pair-device" label="Name for this computer" hint="Shown on the phone’s list of connected devices.">
+        {(p) => <Input {...p} value={deviceName} onChange={(e) => setDeviceName(e.target.value)} maxLength={60} autoComplete="off" />}
+      </Field>
+      <Button type="submit" disabled={pair.isPending} className="w-full">
+        <Link2 /> {pair.isPending ? 'Connecting…' : 'Connect'}
+      </Button>
+      <div className="rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">
+        <p className="font-medium text-slate-700">Trouble connecting?</p>
+        <NetworkTips />
+        {host ? <p className="mt-1">This page was opened from {host}.</p> : null}
+      </div>
+    </form>
+  );
+}
+
+/** /pair/?next=…&reason=idle|expired|logout — replaces login, forgot-password and reset-password. */
+export default function PairPage() {
+  return (
+    <Suspense>
+      <PairForm />
+    </Suspense>
+  );
+}

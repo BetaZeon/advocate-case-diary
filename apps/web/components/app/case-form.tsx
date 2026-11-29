@@ -14,6 +14,7 @@ import { Input, NativeSelect, Textarea } from '@/components/ui/input';
 import { Field } from '@/components/ui/field';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { caseHref } from '@/lib/routes';
 
 /** Form variant of the shared schema: empty claim amount → null instead of 0. */
 const formSchema = caseInputSchema.extend({
@@ -115,7 +116,7 @@ export function CaseForm({ existing }: { existing?: CaseDetail }) {
           }
           setDuplicates(null);
           toast.success(`Case ${res.case_code} created`);
-          router.push(`/cases/${res.case_id}`);
+          router.push(caseHref(res.case_id));
         },
         onError: handleError,
       },
@@ -140,7 +141,7 @@ export function CaseForm({ existing }: { existing?: CaseDetail }) {
     }
     setEditDuplicates(null);
     toast.success('Case updated');
-    router.push(`/cases/${existing.id}`);
+    router.push(caseHref(existing.id));
   };
 
   const onSubmit = form.handleSubmit(
@@ -197,7 +198,7 @@ export function CaseForm({ existing }: { existing?: CaseDetail }) {
           {text('state', 'State')}
           {companies.data && companies.data.length === 0 ? (
             <p className="text-sm text-amber-800 sm:col-span-2 lg:col-span-3">
-              No active companies. <Link href="/companies" className="underline">Add a company</Link> first.
+              No active companies. <Link href="/companies/" className="underline">Add a company</Link> first.
             </p>
           ) : null}
         </CardContent>
@@ -271,7 +272,7 @@ export function CaseForm({ existing }: { existing?: CaseDetail }) {
           <ul className="flex flex-col divide-y rounded-md border text-sm" aria-label="Matching cases">
             {duplicates?.map((d) => (
               <li key={`${d.id}-${d.match}`} className="flex flex-col gap-0.5 p-2.5">
-                <Link href={`/cases/${d.id}`} target="_blank" className="font-mono text-xs font-semibold text-primary hover:underline">
+                <Link href={caseHref(d.id)} target="_blank" className="font-mono text-xs font-semibold text-primary hover:underline">
                   {d.case_code}
                 </Link>
                 <span className="font-medium">{d.case_title}</span>

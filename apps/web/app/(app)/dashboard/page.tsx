@@ -22,26 +22,27 @@ import { CompanyChart } from '@/components/app/company-chart';
 import { OverdueTable } from '@/components/app/overdue-table';
 import { LifecycleBadge } from '@/components/app/status-badges';
 import { cn } from '@/lib/utils';
+import { caseHref } from '@/lib/routes';
 
 type CountKey = keyof DashboardData['counts'];
 const CARDS: { key: CountKey; label: string; href: string; icon: React.ComponentType<{ className?: string }>; tone?: 'danger' | 'warning' }[] = [
-  { key: 'total', label: 'Total Cases', href: '/cases', icon: FolderOpen },
-  { key: 'active', label: 'Active Cases', href: '/cases?lifecycle=allocated,registration_pending', icon: Gavel },
-  { key: 'my_allocated', label: 'My Allocated Cases', href: '/queues/my_allocated', icon: Briefcase },
-  { key: 'vakalatnama_pending', label: 'Vakalatnama Pending', href: '/queues/vakalatnama_pending', icon: FileSignature, tone: 'warning' },
-  { key: 'jawabdawa_to_send', label: 'Jawabdawa To Be Sent', href: '/queues/jawabdawa_to_send', icon: Send, tone: 'warning' },
-  { key: 'jawabdawa_pending', label: 'Jawabdawa Pending', href: '/queues/jawabdawa_pending', icon: FileClock, tone: 'warning' },
-  { key: 'registration_pending', label: 'Registration Pending', href: '/queues/registration_pending', icon: Stamp },
+  { key: 'total', label: 'Total Cases', href: '/cases/', icon: FolderOpen },
+  { key: 'active', label: 'Active Cases', href: '/cases/?lifecycle=allocated,registration_pending', icon: Gavel },
+  { key: 'my_allocated', label: 'My Allocated Cases', href: '/queues/my_allocated/', icon: Briefcase },
+  { key: 'vakalatnama_pending', label: 'Vakalatnama Pending', href: '/queues/vakalatnama_pending/', icon: FileSignature, tone: 'warning' },
+  { key: 'jawabdawa_to_send', label: 'Jawabdawa To Be Sent', href: '/queues/jawabdawa_to_send/', icon: Send, tone: 'warning' },
+  { key: 'jawabdawa_pending', label: 'Jawabdawa Pending', href: '/queues/jawabdawa_pending/', icon: FileClock, tone: 'warning' },
+  { key: 'registration_pending', label: 'Registration Pending', href: '/queues/registration_pending/', icon: Stamp },
   {
     key: 'registration_awaiting_decision',
     label: 'Received – Decision Pending',
-    href: '/queues/registration_pending?reg=received_awaiting_decision',
+    href: '/queues/registration_pending/?reg=received_awaiting_decision',
     icon: Hourglass,
     tone: 'warning',
   },
-  { key: 'overdue', label: 'Overdue', href: '/overdue', icon: AlarmClock, tone: 'danger' },
-  { key: 'archived', label: 'Archived / Closed', href: '/queues/archived', icon: Archive },
-  { key: 'unread_notifications', label: 'Unread Notifications', href: '/notifications', icon: Bell },
+  { key: 'overdue', label: 'Overdue', href: '/overdue/', icon: AlarmClock, tone: 'danger' },
+  { key: 'archived', label: 'Archived / Closed', href: '/queues/archived/', icon: Archive },
+  { key: 'unread_notifications', label: 'Unread Notifications', href: '/notifications/', icon: Bell },
 ];
 
 function CountCard({ card, value }: { card: (typeof CARDS)[number]; value: number }) {
@@ -82,7 +83,7 @@ function CaseMiniList({ rows, dateKey }: { rows: CaseListItem[]; dateKey: 'creat
       {rows.map((r) => (
         <li key={r.id} className="flex items-start justify-between gap-3 py-2">
           <div className="min-w-0">
-            <Link href={`/cases/${r.id}`} className="block truncate text-sm font-medium text-slate-900 hover:text-primary hover:underline">
+            <Link href={caseHref(r.id)} className="block truncate text-sm font-medium text-slate-900 hover:text-primary hover:underline">
               {r.case_title}
             </Link>
             <span className="text-xs text-muted-foreground">
@@ -118,7 +119,7 @@ export default function DashboardPage() {
         <CardHeader className="flex-row items-center justify-between">
           <CardTitle>Overdue cases</CardTitle>
           {d && d.counts.overdue > 0 ? (
-            <Link href="/overdue" className="text-sm text-primary hover:underline">
+            <Link href="/overdue/" className="text-sm text-primary hover:underline">
               View all
             </Link>
           ) : null}
@@ -162,7 +163,7 @@ export default function DashboardPage() {
               <ul className="divide-y">
                 {d.recent_documents.map((doc) => (
                   <li key={doc.id} className="py-2">
-                    <Link href={`/cases/${doc.case_id}?tab=documents`} className="block truncate text-sm font-medium hover:text-primary hover:underline">
+                    <Link href={caseHref(doc.case_id, 'documents')} className="block truncate text-sm font-medium hover:text-primary hover:underline">
                       {doc.file_name}
                     </Link>
                     <span className="text-xs text-muted-foreground">
