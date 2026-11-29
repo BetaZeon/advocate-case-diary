@@ -72,6 +72,17 @@ export interface PortalState {
 
 export const DEFAULT_PORTAL_PORT = 8080;
 
+
+/**
+ * Addresses a laptop can actually reach. Drops mobile-data interfaces (rmnet/wwan/ccmni/pdp) and the 464XLAT/CLAT
+ * address 192.0.0.x that Android adds on IPv6-only carriers — a phone on mobile data is not reachable from a laptop.
+ */
+export function reachableAddresses(list: ServerAddress[] | undefined): ServerAddress[] {
+  return (list ?? []).filter(
+    (a) => a.kind !== 'cellular' && !/^(v4-)?(rmnet|wwan|ccmni|pdp|clat)/i.test(a.iface) && !a.ip.startsWith('192.0.0.'),
+  );
+}
+
 export class PortalService {
   private state: PortalState;
   private listeners = new Set<(s: PortalState) => void>();
@@ -160,14 +171,14 @@ export class PortalService {
     if (this.stateSub) return;
     this.stateSub = this.d.server.addStateListener((e) => {
       if (e.reason === 'addresses') {
-        this.set({ addresses: e.addresses ?? this.state.addresses });
+        this.set({ addresses: e.addresses ? reachableAddresses(e.addresses) : this.state.addresses });
         return;
       }
       if (!e.running) {
         this.handler?.close();
         this.handler = null;
         this.set({ running: false, starting: false, port: null, addresses: [], lastStopReason: e.reason });
-      } else this.set({ running: true, port: e.port ?? this.state.port, addresses: e.addresses ?? this.state.addresses });
+      } else this.set({ running: true, port: e.port ?? this.state.port, addresses: e.addresses ? reachableAddresses(e.addresses) : this.state.addresses });
     });
   }
 
@@ -214,7 +225,7 @@ export class PortalService {
       this.getHandler();
       this.attachRequestListener();
       const r = await this.d.server.start({ port });
-      this.set({ running: true, starting: false, port: r.port, addresses: r.addresses, lastStopReason: null });
+      this.set({ running: true, starting: false, port: r.port, addresses: reachableAddresses(r.addresses), lastStopReason: null });
     } catch (e) {
       this.set({ starting: false, running: this.d.server.isRunning(), error: e instanceof Error ? e.message : String(e) });
     }
@@ -232,7 +243,7 @@ export class PortalService {
 
   async refreshAddresses(): Promise<void> {
     try {
-      this.set({ addresses: await this.d.server.getAddresses() });
+      this.set({ addresses: reachableAddresses(await this.d.server.getAddresses()) });
     } catch {
       /* ignore */
     }

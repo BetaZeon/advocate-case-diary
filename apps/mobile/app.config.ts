@@ -51,6 +51,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     '@react-native-community/datetimepicker',
     ['expo-image-picker', { cameraPermission: 'Allow Case Diary to take photos of case documents.', microphonePermission: false }],
     'react-native-document-scanner-plugin',
+    // Keep the web portal's _next/ assets (aapt drops dirs starting with _ by default).
+    './plugins/withWebAssets',
     // Dev builds load JS from Metro over http; release builds only *serve* http (the server side is unaffected).
     [
       'expo-build-properties',

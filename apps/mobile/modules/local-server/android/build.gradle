@@ -7,6 +7,10 @@ group = 'expo.modules.localserver'
 version = '1.0.0'
 
 android {
+  // Keep the bundled portal's _next/ (aapt's default ignoreAssetsPattern drops dirs starting with "_").
+  androidResources {
+    ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+  }
   namespace "expo.modules.localserver"
   defaultConfig {
     versionCode 1

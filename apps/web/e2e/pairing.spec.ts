@@ -1,4 +1,4 @@
-import { apiClient, expect, pairToken, test, TOKEN_KEY } from './fixtures';
+import { apiClient, expect, PAIRING_CODE, pairToken, test, TOKEN_KEY } from './fixtures';
 
 test.describe('pairing', () => {
   test.use({ paired: false });
@@ -29,13 +29,13 @@ test.describe('pairing', () => {
 
     // paste support (spaces/dashes stripped)
     await code.focus();
-    await page.evaluate(() => {
+    await page.evaluate((pasted) => {
       const el = document.activeElement as HTMLInputElement;
       const dt = new DataTransfer();
-      dt.setData('text/plain', '123-456');
+      dt.setData('text/plain', pasted);
       el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
-    });
-    await expect(code).toHaveValue('123456');
+    }, `${PAIRING_CODE.slice(0, 3)}-${PAIRING_CODE.slice(3)}`);
+    await expect(code).toHaveValue(PAIRING_CODE);
     await page.getByRole('button', { name: 'Connect' }).click();
     await page.waitForURL('**/queues/archived/?q=x');
     await expect(page.getByRole('heading', { name: 'Archived / Closed' })).toBeVisible();
@@ -44,7 +44,7 @@ test.describe('pairing', () => {
 
   test('open redirects in ?next= are ignored', async ({ page }) => {
     await page.goto('/pair/?next=//evil.example/x');
-    await page.getByLabel('Pairing code').fill('123456');
+    await page.getByLabel('Pairing code').fill(PAIRING_CODE);
     await page.getByRole('button', { name: 'Connect' }).click();
     await page.waitForURL('**/dashboard/');
   });
@@ -74,7 +74,7 @@ test.describe('pairing', () => {
 
   test('Disconnect logs out on the phone and protects app pages', async ({ page }) => {
     await page.goto('/pair/');
-    await page.getByLabel('Pairing code').fill('123456');
+    await page.getByLabel('Pairing code').fill(PAIRING_CODE);
     await page.getByRole('button', { name: 'Connect' }).click();
     await page.waitForURL('**/dashboard/');
     const token = await page.evaluate((k) => sessionStorage.getItem(k), TOKEN_KEY);

@@ -198,3 +198,18 @@ describe('PortalService (fake LocalServer + real createHttpHandler + real engine
     expect(service.getState().running).toBe(false);
   });
 });
+
+describe('reachableAddresses', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { reachableAddresses } = require('../portalService') as typeof import('../portalService');
+  it('drops mobile-data and CLAT addresses, keeps Wi-Fi and hotspot', () => {
+    const got = reachableAddresses([
+      { iface: 'wlan0', ip: '192.168.16.111', kind: 'wifi' },
+      { iface: 'v4-wwan1', ip: '192.0.0.4', kind: 'other' },
+      { iface: 'rmnet_data0', ip: '10.12.0.5' },
+      { iface: 'ap0', ip: '192.168.43.1', kind: 'hotspot' },
+      { iface: 'x', ip: '10.0.0.9', kind: 'cellular' },
+    ]);
+    expect(got.map((a) => a.ip)).toEqual(['192.168.16.111', '192.168.43.1']);
+  });
+});

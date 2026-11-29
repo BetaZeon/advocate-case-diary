@@ -1,6 +1,7 @@
 import { test as base, expect, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
 
-export const PAIRING_CODE = '123456';
+/** Fixed devserver code; set E2E_PAIRING_CODE to run against a real phone (with E2E_BASE_URL). */
+export const PAIRING_CODE = process.env.E2E_PAIRING_CODE ?? '123456';
 /** sessionStorage key used by @cms/api's createHttpClient. */
 export const TOKEN_KEY = 'cms.phone.token';
 
