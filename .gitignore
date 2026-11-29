@@ -17,3 +17,6 @@ supabase/.temp/
 playwright-report/
 test-results/
 .DS_Store
+
+# phone-server dev data
+.devdata/

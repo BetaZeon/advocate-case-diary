@@ -1,4 +1,5 @@
-import type { CaseListParams, QueueName, SearchCasesParams } from './cases';
+import type { QueueName } from '@cms/shared';
+import type { CaseListParams, SearchCasesParams } from './cases';
 import type { CompanyListParams } from './companies';
 import type { ListDocumentsParams } from './documents';
 import type { NotificationListParams } from './notifications';
@@ -14,9 +15,13 @@ export const queryKeys = {
 
   auth: {
     all: ['cms', 'auth'] as const,
+    /** @deprecated kept for key stability; the phone-server edition has no Supabase session. */
     session: () => ['cms', 'auth', 'session'] as const,
     profile: () => ['cms', 'auth', 'profile'] as const,
   },
+
+  /** Engine change_version (bumped on every committed write). */
+  changes: () => ['cms', 'changes'] as const,
 
   dashboard: () => ['cms', 'dashboard'] as const,
 
@@ -45,6 +50,8 @@ export const queryKeys = {
     byCase: (caseId: string) => ['cms', 'documents', 'list', caseId] as const,
     list: (caseId: string, params: ListDocumentsParams = {}) => ['cms', 'documents', 'list', caseId, params] as const,
     categories: () => ['cms', 'documents', 'categories'] as const,
+    /** View/download URL of a document (http: short-lived ticket). Excluded from live-update invalidation. */
+    url: (documentId: string, download = false) => ['cms', 'documents', 'url', documentId, download] as const,
   },
 
   notifications: {

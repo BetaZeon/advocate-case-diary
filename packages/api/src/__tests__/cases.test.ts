@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { CASE_ACTIONS, QUEUE_VIEWS, type CaseAction } from '@cms/shared';
-import { buildActionCall, createCase, duplicateCaseCodes, getCase, listQueue, performAction, updateCase, type CaseActionInputMap } from '../cases';
+import { CASE_ACTIONS, type CaseAction } from '@cms/shared';
+import {
+  buildActionCall,
+  createCase,
+  duplicateCaseCodes,
+  getActivity,
+  getCase,
+  listQueue,
+  performAction,
+  searchCases,
+  updateCase,
+  type CaseActionInputMap,
+} from '../cases';
 import { CmsError } from '../errors';
-import { createMockClient } from './mockClient';
+import { createMockClient, engineError } from './mockClient';
 
 const CASE = '11111111-1111-4111-8111-111111111111';
 const COMPANY = '22222222-2222-4222-8222-222222222222';
@@ -47,22 +58,22 @@ describe('performAction', () => {
     expect(new Set(cases.map((c) => c.action))).toEqual(new Set(CASE_ACTIONS));
   });
 
-  it.each(cases)('$action → rpc $rpc with exact p_ params', async ({ action, input, rpc, args }) => {
+  it.each(cases)('$action → engine $rpc with exact p_ args', async ({ action, input, rpc, args }) => {
     const { client, calls } = createMockClient();
     await performAction(client, CASE, action, input as CaseActionInputMap[typeof action]);
-    expect(calls.rpc).toEqual([{ name: rpc, args }]);
+    expect(calls.call).toEqual([{ method: rpc, args }]);
   });
 
-  it('omits p_at when not given so the DB default (now()) applies', () => {
+  it('omits p_at when not given so the engine default (now) applies', () => {
     const call = buildActionCall(CASE, 'mark_vakalatnama_received', {});
     expect(call.args).not.toHaveProperty('p_at');
   });
 
-  it('rejects close/archive without a valid reason before calling the RPC', async () => {
+  it('rejects close/archive without a valid reason before calling the engine', async () => {
     const { client, calls } = createMockClient();
     await expect(performAction(client, CASE, 'close_case')).rejects.toMatchObject({ code: 'VALIDATION' });
     await expect(performAction(client, CASE, 'archive_case', { reason: 'bogus' as never })).rejects.toMatchObject({ code: 'VALIDATION' });
-    expect(calls.rpc).toHaveLength(0);
+    expect(calls.call).toHaveLength(0);
   });
 
   it('rejects a non-ISO `at`', async () => {
@@ -70,13 +81,27 @@ describe('performAction', () => {
     await expect(performAction(client, CASE, 'mark_jawabdawa_prepared', { at: '20/11/2026' })).rejects.toBeInstanceOf(CmsError);
   });
 
-  it('maps INVALID_TRANSITION raised by the RPC', async () => {
+  it('rejects unknown actions', () => {
+    expect(() => buildActionCall(CASE, 'nope' as CaseAction)).toThrow(CmsError);
+  });
+
+  it('maps INVALID_TRANSITION thrown by the engine (same code/message/detail)', async () => {
     const { client } = createMockClient({
-      rpc: () => ({ data: null, error: { code: 'P0001', message: 'INVALID_TRANSITION: vakalatnama already received', details: null, hint: null } }),
+      call: () => {
+        throw engineError('INVALID_TRANSITION', 'vakalatnama already received');
+      },
     });
     const err = await performAction(client, CASE, 'mark_vakalatnama_received', {}).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(CmsError);
-    expect(err).toMatchObject({ code: 'INVALID_TRANSITION', detail: 'vakalatnama already received' });
+    expect(err).toMatchObject({ code: 'INVALID_TRANSITION', message: 'vakalatnama already received', detail: 'vakalatnama already received' });
+  });
+});
+
+describe.each(['assign_to_other_advocate'] as const)('%s reason', (action) => {
+  it.each([undefined, {}, { reason: '' }, { reason: '  ab ' }])('requires a reason of at least 3 characters (%j)', async (input) => {
+    const { client, calls } = createMockClient();
+    await expect(performAction(client, CASE, action, input as never)).rejects.toMatchObject({ code: 'VALIDATION' });
+    expect(calls.call).toHaveLength(0);
   });
 });
 
@@ -89,35 +114,37 @@ describe('createCase', () => {
     vehicle_reg_no: 'up 32 ab 1234',
   };
 
-  it('rejects missing mandatory fields without calling the RPC', async () => {
+  it('rejects missing mandatory fields without calling the engine', async () => {
     const { client, calls } = createMockClient();
     const err = (await createCase(client, { case: { company_id: '', appointment_date: '', case_title: '', claimant_name: '' } }).catch(
       (e: unknown) => e,
     )) as CmsError;
     expect(err).toBeInstanceOf(CmsError);
     expect(err.code).toBe('VALIDATION');
-    expect(Object.keys(err.fieldErrors ?? {})).toEqual(
-      expect.arrayContaining(['company_id', 'appointment_date', 'case_title', 'claimant_name']),
-    );
-    expect(calls.rpc).toHaveLength(0);
+    expect(Object.keys(err.fieldErrors ?? {})).toEqual(expect.arrayContaining(['company_id', 'appointment_date', 'case_title', 'claimant_name']));
+    expect(calls.call).toHaveLength(0);
   });
 
   it('calls create_case with parsed p_case and flags', async () => {
-    const { client, calls } = createMockClient({
-      rpc: () => ({ data: { status: 'created', case_id: CASE, case_code: 'CMS-2026-00001' }, error: null }),
-    });
+    const { client, calls } = createMockClient({ call: () => ({ status: 'created', case_id: CASE, case_code: 'CMS-2026-00001' }) });
     const res = await createCase(client, { case: valid, needs_registration: true });
     expect(res).toEqual({ status: 'created', case_id: CASE, case_code: 'CMS-2026-00001' });
-    expect(calls.rpc[0]?.name).toBe('create_case');
-    expect(calls.rpc[0]?.args.p_needs_registration).toBe(true);
-    expect(calls.rpc[0]?.args.p_allow_duplicate).toBe(false);
-    expect((calls.rpc[0]?.args.p_case as Record<string, unknown>).vehicle_reg_no).toBe('UP32AB1234');
+    expect(calls.call[0]?.method).toBe('create_case');
+    expect(calls.call[0]?.args.p_needs_registration).toBe(true);
+    expect(calls.call[0]?.args.p_allow_duplicate).toBe(false);
+    expect((calls.call[0]?.args.p_case as Record<string, unknown>).vehicle_reg_no).toBe('UP32AB1234');
   });
 
   it('passes a duplicate result through (not an error)', async () => {
     const dup = { status: 'duplicate', duplicates: [{ id: CASE, case_code: 'CMS-2026-00001', case_title: 'X', match: 'claim_number' }] };
-    const { client } = createMockClient({ rpc: () => ({ data: dup, error: null }) });
+    const { client } = createMockClient({ call: () => dup });
     await expect(createCase(client, { case: valid })).resolves.toEqual(dup);
+  });
+
+  it('forwards allow_duplicate', async () => {
+    const { client, calls } = createMockClient({ call: () => ({ status: 'created', case_id: CASE, case_code: 'CMS-2026-00002' }) });
+    await createCase(client, { case: valid, allow_duplicate: true });
+    expect(calls.call[0]?.args.p_allow_duplicate).toBe(true);
   });
 });
 
@@ -125,21 +152,28 @@ describe('updateCase', () => {
   it('sends only provided keys', async () => {
     const { client, calls } = createMockClient();
     await updateCase(client, CASE, { case_title: 'New title', remarks: '' });
-    expect(calls.rpc).toEqual([{ name: 'update_case', args: { p_case_id: CASE, p_patch: { case_title: 'New title', remarks: null } } }]);
+    expect(calls.call).toEqual([{ method: 'update_case', args: { p_case_id: CASE, p_patch: { case_title: 'New title', remarks: null } } }]);
   });
   it('is a no-op for an empty patch', async () => {
     const { client, calls } = createMockClient();
     await updateCase(client, CASE, {});
-    expect(calls.rpc).toHaveLength(0);
+    expect(calls.call).toHaveLength(0);
   });
   it('passes p_allow_duplicate only when allowDuplicate is set', async () => {
     const { client, calls } = createMockClient();
     await updateCase(client, CASE, { claim_number: 'CLM-1' }, { allowDuplicate: true });
-    expect(calls.rpc).toEqual([{ name: 'update_case', args: { p_case_id: CASE, p_patch: { claim_number: 'CLM-1' }, p_allow_duplicate: true } }]);
+    expect(calls.call).toEqual([{ method: 'update_case', args: { p_case_id: CASE, p_patch: { claim_number: 'CLM-1' }, p_allow_duplicate: true } }]);
+  });
+  it('validates the patch', async () => {
+    const { client, calls } = createMockClient();
+    await expect(updateCase(client, CASE, { appointment_date: 'yesterday' })).rejects.toMatchObject({ code: 'VALIDATION' });
+    expect(calls.call).toHaveLength(0);
   });
   it('raises DUPLICATE with the matching case codes', async () => {
     const { client } = createMockClient({
-      rpc: () => ({ data: null, error: { code: 'P0001', message: 'DUPLICATE: CMS-2026-00012, CMS-2026-00031' } }),
+      call: () => {
+        throw engineError('DUPLICATE', 'CMS-2026-00012, CMS-2026-00031');
+      },
     });
     const err = await updateCase(client, CASE, { claim_number: 'CLM-1' }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(CmsError);
@@ -148,35 +182,76 @@ describe('updateCase', () => {
   });
 });
 
-describe('assign_to_other_advocate reason', () => {
-  it.each([undefined, {}, { reason: '' }, { reason: '  ab ' }])('requires a reason of at least 3 characters (%j)', async (input) => {
-    const { client, calls } = createMockClient();
-    await expect(performAction(client, CASE, 'assign_to_other_advocate', input as never)).rejects.toMatchObject({ code: 'VALIDATION' });
-    expect(calls.rpc).toHaveLength(0);
+describe('duplicateCaseCodes', () => {
+  it('reads codes from detail, falling back to message', () => {
+    expect(duplicateCaseCodes(new CmsError('DUPLICATE', 'Duplicate', { detail: 'CMS-2026-00001,CMS-2026-00001' }))).toEqual(['CMS-2026-00001']);
+    expect(duplicateCaseCodes({ code: 'DUPLICATE', detail: 'x', message: 'Matches CMS-2025-00009' })).toEqual(['CMS-2025-00009']);
+    expect(duplicateCaseCodes(new CmsError('VALIDATION', 'CMS-2026-00001'))).toEqual([]);
+    expect(duplicateCaseCodes(null)).toEqual([]);
   });
 });
 
-describe('listQueue / getCase', () => {
-  it('reads the queue view with exact count and range pagination', async () => {
-    const { client, calls } = createMockClient({ from: () => ({ data: [], error: null, count: 51 }) });
-    const res = await listQueue(client, 'vakalatnama_pending', { page: 3, pageSize: 25, filters: { company_id: COMPANY }, search: 'ram, (x)' });
-    const call = calls.from[0]!;
-    expect(call.table).toBe(QUEUE_VIEWS.vakalatnama_pending);
-    expect(call.chain[0]).toEqual({ method: 'select', args: ['*', { count: 'exact' }] });
-    expect(call.chain).toContainEqual({ method: 'eq', args: ['company_id', COMPANY] });
-    expect(call.chain.at(-1)).toEqual({ method: 'range', args: [50, 74] });
-    const or = call.chain.find((c) => c.method === 'or');
-    expect(String(or?.args[0])).toContain('case_title.ilike.%ram x%');
-    expect(res).toMatchObject({ total: 51, page: 3, pageSize: 25, pageCount: 3 });
+describe('listQueue / searchCases / getCase / getActivity', () => {
+  it('maps params to list_queue args', async () => {
+    const paged = { rows: [], total: 51, page: 3, pageSize: 25, pageCount: 3 };
+    const { client, calls } = createMockClient({ call: () => paged });
+    const res = await listQueue(client, 'vakalatnama_pending', {
+      page: 3,
+      pageSize: 25,
+      filters: { company_id: COMPANY },
+      search: '  ram  ',
+      sort: { column: 'case_code', ascending: true },
+    });
+    expect(calls.call).toEqual([
+      {
+        method: 'list_queue',
+        args: {
+          queue: 'vakalatnama_pending',
+          page: 3,
+          page_size: 25,
+          filters: { company_id: COMPANY },
+          search: 'ram',
+          sort: { column: 'case_code', ascending: true },
+        },
+      },
+    ]);
+    expect(res).toBe(paged);
   });
 
-  it('getCase embeds company + tracking rows and maps missing to NOT_FOUND', async () => {
-    const { client, calls } = createMockClient({ from: () => ({ data: null, error: null }) });
-    await expect(getCase(client, CASE)).rejects.toMatchObject({ code: 'NOT_FOUND' });
-    const sel = String(calls.from[0]?.chain[0]?.args[0]);
-    expect(sel).toContain('company:companies(*)');
-    expect(sel).toContain('vakalatnama:vakalatnama_tracking(*)');
-    expect(sel).toContain('jawabdawa:jawabdawa_tracking(*)');
-    expect(sel).toContain('registration:registration_tracking(*)');
+  it('clamps paging and drops empty search/filters', async () => {
+    const { client, calls } = createMockClient({ call: () => ({ rows: [], total: 0, page: 1, pageSize: 200, pageCount: 1 }) });
+    await listQueue(client, 'all', { page: 0, pageSize: 9999, search: '  ', filters: {} });
+    expect(calls.call[0]?.args).toEqual({ queue: 'all', page: 1, page_size: 200 });
+  });
+
+  it('rejects an unknown queue', async () => {
+    const { client, calls } = createMockClient();
+    await expect(listQueue(client, 'bogus' as never)).rejects.toMatchObject({ code: 'VALIDATION' });
+    expect(calls.call).toHaveLength(0);
+  });
+
+  it('searchCases uses p_ args and strips total_count', async () => {
+    const row = { id: CASE, case_code: 'CMS-2026-00001', total_count: 30 };
+    const { client, calls } = createMockClient({ call: () => [row] });
+    const res = await searchCases(client, { query: ' ram ', page: 2, pageSize: 10 });
+    expect(calls.call[0]).toEqual({ method: 'search_cases', args: { p_query: 'ram', p_filters: {}, p_limit: 10, p_offset: 10 } });
+    expect(res).toEqual({ rows: [{ id: CASE, case_code: 'CMS-2026-00001' }], total: 30, page: 2, pageSize: 10, pageCount: 3 });
+  });
+
+  it('getCase → get_case; NOT_FOUND passes through', async () => {
+    const { client, calls } = createMockClient({
+      call: () => {
+        throw engineError('NOT_FOUND', 'Case not found.');
+      },
+    });
+    await expect(getCase(client, CASE)).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'Case not found.' });
+    expect(calls.call).toEqual([{ method: 'get_case', args: { id: CASE } }]);
+  });
+
+  it('getActivity → get_activity with clamped limit', async () => {
+    const { client, calls } = createMockClient({ call: () => [] });
+    await getActivity(client, CASE);
+    await getActivity(client, CASE, { limit: 5000 });
+    expect(calls.call.map((c) => c.args)).toEqual([{ case_id: CASE }, { case_id: CASE, limit: 1000 }]);
   });
 });

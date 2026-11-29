@@ -3,7 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "packageManager": "pnpm@11.8.0",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
@@ -16,7 +18,10 @@
     "db:seed-files": "node scripts/seed-files.mjs",
     "db:test": "supabase test db",
     "test:functions": "node --test supabase/functions/tests/*.test.mjs",
-    "db:types": "supabase gen types typescript --local > packages/db-types/src/database.types.ts"
+    "db:types": "supabase gen types typescript --local > packages/db-types/src/database.types.ts",
+    "dev:server": "pnpm --filter devserver dev",
+    "server:e2e": "pnpm --filter devserver start:e2e",
+    "test:devserver": "pnpm --filter devserver test"
   },
   "devDependencies": {
     "supabase": "^2.40.0",

@@ -1,45 +1,59 @@
-import { RPC_ERROR_CODES, parseRpcError, type RpcErrorCode } from '@cms/shared';
+import { ENGINE_ERROR_CODES, parseRpcError, type EngineErrorCode } from '@cms/shared';
 import { ZodError } from 'zod';
 
-export type CmsErrorCode = RpcErrorCode | 'NETWORK' | 'AUTH' | 'STORAGE' | 'UNKNOWN';
+/** Engine error codes plus NETWORK (the web portal cannot reach the phone). */
+export type CmsErrorCode = EngineErrorCode | 'NETWORK';
 
-/** Default user-facing message per code (used when the server gave no better text). */
+export const CMS_ERROR_CODES = [...ENGINE_ERROR_CODES, 'NETWORK'] as const satisfies readonly CmsErrorCode[];
+
+export const NETWORK_ERROR_MESSAGE =
+  'Cannot reach your phone. Check that the web portal is running and you are on the same network.';
+
+/** Shown when pairing is locked after too many wrong codes. */
+export const TOO_MANY_ATTEMPTS_MESSAGE = 'Too many wrong codes. Wait 5 minutes and use the new code shown on your phone.';
+
+/** Default user-facing message per code (used when the engine gave no better text). */
 export const CMS_ERROR_MESSAGES: Record<CmsErrorCode, string> = {
   INVALID_TRANSITION: 'This action is not allowed in the case’s current status. Refresh and try again.',
   NOT_FOUND: 'The requested record was not found. It may have been deleted.',
   VALIDATION: 'Some of the entered details are invalid. Please check and try again.',
   COMPANY_INACTIVE: 'The selected company is inactive. Activate it or choose another company.',
   DUPLICATE: 'A matching record already exists.',
-  NETWORK: 'Could not reach the server. Check your internet connection and try again.',
-  AUTH: 'Your session has expired or you are not authorised. Please sign in again.',
+  AUTH: 'This browser is not paired with your phone, or the session has expired. Pair again.',
+  TOO_MANY_ATTEMPTS: TOO_MANY_ATTEMPTS_MESSAGE,
   STORAGE: 'The file could not be stored or retrieved. Please try again.',
   UNKNOWN: 'Something went wrong. Please try again.',
+  NETWORK: NETWORK_ERROR_MESSAGE,
 };
 
 export interface CmsErrorOptions {
   detail?: string;
   /** Per-field validation messages keyed by field path (e.g. `case_title`), when code = VALIDATION. */
   fieldErrors?: Record<string, string[]>;
-  /** Raw Postgres SQLSTATE / PostgREST code / HTTP status, if any. */
-  sqlState?: string;
+  /** HTTP status of the failed request (http client only). */
+  status?: number;
+  /** Seconds from a 429 Retry-After header (pairing lockout). */
+  retryAfterSeconds?: number;
   cause?: unknown;
 }
 
 export class CmsError extends Error {
   readonly code: CmsErrorCode;
-  /** Technical detail (server text without the code prefix). Safe to log; usually fine to show. */
+  /** Technical detail (engine detail, or the message when there is none). Safe to log; usually fine to show. */
   readonly detail: string;
   readonly fieldErrors?: Record<string, string[]>;
-  readonly sqlState?: string;
+  readonly status?: number;
+  readonly retryAfterSeconds?: number;
   override readonly cause?: unknown;
 
   constructor(code: CmsErrorCode, message?: string, opts: CmsErrorOptions = {}) {
-    super(message ?? CMS_ERROR_MESSAGES[code]);
+    super(message || CMS_ERROR_MESSAGES[code]);
     this.name = 'CmsError';
     this.code = code;
-    this.detail = opts.detail ?? message ?? CMS_ERROR_MESSAGES[code];
+    this.detail = opts.detail ?? (message || CMS_ERROR_MESSAGES[code]);
     this.fieldErrors = opts.fieldErrors;
-    this.sqlState = opts.sqlState;
+    this.status = opts.status;
+    this.retryAfterSeconds = opts.retryAfterSeconds;
     this.cause = opts.cause;
   }
 }
@@ -48,12 +62,8 @@ export function isCmsError(e: unknown): e is CmsError {
   return e instanceof CmsError || (typeof e === 'object' && e !== null && (e as { name?: unknown }).name === 'CmsError');
 }
 
-function isRpcErrorCode(c: string | null): c is RpcErrorCode {
-  return c !== null && (RPC_ERROR_CODES as readonly string[]).includes(c);
-}
-
-function capitalize(s: string): string {
-  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+export function isCmsErrorCode(c: unknown): c is CmsErrorCode {
+  return typeof c === 'string' && (CMS_ERROR_CODES as readonly string[]).includes(c);
 }
 
 /** Build a VALIDATION CmsError from a ZodError. */
@@ -69,90 +79,67 @@ export function fromZodError(e: ZodError, opts: { stripPrefix?: string } = {}): 
   return new CmsError('VALIDATION', first?.message ?? CMS_ERROR_MESSAGES.VALIDATION, { detail, fieldErrors, cause: e });
 }
 
-const NETWORK_RE = /failed to fetch|network request failed|networkerror|load failed|fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|timeout|aborted/i;
+const NETWORK_RE =
+  /failed to fetch|network request failed|networkerror|network error|load failed|fetch failed|ECONNREFUSED|ECONNRESET|ENOTFOUND|EHOSTUNREACH|ETIMEDOUT/i;
+
+type ErrorLike = { name?: unknown; message?: unknown; code?: unknown; detail?: unknown; status?: unknown; error?: unknown };
 
 /**
- * Normalise anything thrown/returned by supabase-js (PostgrestError, AuthError, StorageError,
- * Functions*Error, fetch TypeError, ZodError) into a CmsError.
+ * Normalise anything thrown by a transport into a CmsError:
+ *  - CmsError (returned as is), ZodError (VALIDATION with fieldErrors)
+ *  - EngineError (or any `{ code, message, detail? }` with a known code) — same code/message/detail
+ *  - EngineErrorBody JSON `{ error: { code, message, detail? } }`
+ *  - fetch/XHR network failures (TypeError 'Failed to fetch' etc.) and AbortError → NETWORK
+ *  - strings 'CODE: detail' → that code
+ *  - anything else → UNKNOWN
  */
 export function toCmsError(e: unknown): CmsError {
   if (e instanceof CmsError) return e;
   if (e instanceof ZodError) return fromZodError(e);
-  if (typeof e === 'string') return toCmsError(new Error(e));
-  if (typeof e !== 'object' || e === null) return new CmsError('UNKNOWN', undefined, { cause: e });
+  if (typeof e === 'string') {
+    const p = parseRpcError(e);
+    if (isCmsErrorCode(p.code)) return new CmsError(p.code, p.detail, { detail: p.detail });
+    return new CmsError('UNKNOWN', undefined, { detail: e });
+  }
+  if (typeof e !== 'object' || e === null) return new CmsError('UNKNOWN', undefined, { detail: String(e), cause: e });
 
-  const err = e as { name?: unknown; message?: unknown; code?: unknown; status?: unknown; details?: unknown; __isAuthError?: unknown; __isStorageError?: unknown };
+  const err = e as ErrorLike;
+  if (err.name === 'CmsError' && isCmsErrorCode(err.code)) {
+    const message = typeof err.message === 'string' ? err.message : undefined;
+    return new CmsError(err.code, message, { detail: typeof err.detail === 'string' ? err.detail : undefined, cause: e });
+  }
+
+  // EngineErrorBody: { error: { code, message, detail? } }
+  if (typeof err.error === 'object' && err.error !== null && !(err.error instanceof Error)) {
+    const inner = err.error as ErrorLike;
+    if (isCmsErrorCode(inner.code)) {
+      const status = typeof err.status === 'number' ? err.status : undefined;
+      return engineShaped(inner, e, status);
+    }
+  }
+
   const name = typeof err.name === 'string' ? err.name : '';
   const message = typeof err.message === 'string' ? err.message : '';
-  const code = typeof err.code === 'string' ? err.code : undefined;
 
-  // Auth (auth-js marks its errors with __isAuthError)
-  if (err.__isAuthError || name.startsWith('Auth')) {
-    if (name === 'AuthRetryableFetchError' || NETWORK_RE.test(message)) {
-      return new CmsError('NETWORK', undefined, { detail: message, cause: e });
-    }
-    const invalid = code === 'invalid_credentials' || /invalid login credentials/i.test(message);
-    return new CmsError('AUTH', invalid ? 'Invalid email/mobile number or password.' : capitalize(message) || undefined, {
-      detail: message,
-      sqlState: code,
-      cause: e,
-    });
+  // EngineError (instance or serialised) and other { code, message } objects with a known code.
+  if (isCmsErrorCode(err.code)) return engineShaped(err, e);
+
+  if (name === 'AbortError' || name === 'TimeoutError') {
+    return new CmsError('NETWORK', undefined, { detail: message || 'The request was aborted or timed out.', cause: e });
   }
+  if (NETWORK_RE.test(message)) return new CmsError('NETWORK', undefined, { detail: message, cause: e });
 
-  // Storage
-  if (err.__isStorageError || name.startsWith('Storage')) {
-    if (NETWORK_RE.test(message)) return new CmsError('NETWORK', undefined, { detail: message, cause: e });
-    return new CmsError('STORAGE', undefined, { detail: message, cause: e });
-  }
-
-  // Edge functions
-  if (name === 'FunctionsFetchError') return new CmsError('NETWORK', undefined, { detail: message, cause: e });
-  if (name === 'FunctionsRelayError' || name === 'FunctionsHttpError') {
-    return new CmsError('UNKNOWN', undefined, { detail: message, cause: e });
-  }
-
-  // PostgREST / Postgres
   const parsed = parseRpcError(message);
-  if (isRpcErrorCode(parsed.code)) {
-    return new CmsError(parsed.code, capitalize(parsed.detail) || CMS_ERROR_MESSAGES[parsed.code], {
-      detail: parsed.detail,
-      sqlState: code,
-      cause: e,
-    });
-  }
-  if (code) {
-    const details = typeof err.details === 'string' ? err.details : message;
-    switch (code) {
-      case '23505':
-        return new CmsError('DUPLICATE', undefined, { detail: details, sqlState: code, cause: e });
-      case '23503':
-        return new CmsError('VALIDATION', 'This record is linked to other records and cannot be changed or removed.', {
-          detail: details,
-          sqlState: code,
-          cause: e,
-        });
-      case '23502':
-      case '23514':
-      case '22P02':
-      case '22001':
-      case '22007':
-      case '22008':
-        return new CmsError('VALIDATION', undefined, { detail: details, sqlState: code, cause: e });
-      case '42501':
-      case 'PGRST301':
-      case 'PGRST302':
-        return new CmsError('AUTH', undefined, { detail: details, sqlState: code, cause: e });
-      case 'PGRST116':
-        return new CmsError('NOT_FOUND', undefined, { detail: details, sqlState: code, cause: e });
-      default:
-        break;
-    }
-  }
+  if (isCmsErrorCode(parsed.code)) return new CmsError(parsed.code, parsed.detail, { detail: parsed.detail, cause: e });
 
-  if (name === 'TypeError' || NETWORK_RE.test(message)) {
-    if (NETWORK_RE.test(message)) return new CmsError('NETWORK', undefined, { detail: message, cause: e });
-  }
-  return new CmsError('UNKNOWN', undefined, { detail: message || 'Unknown error', sqlState: code, cause: e });
+  return new CmsError('UNKNOWN', undefined, { detail: message || 'Unknown error', cause: e });
+}
+
+function engineShaped(err: ErrorLike, cause: unknown, status?: number): CmsError {
+  const code = err.code as CmsErrorCode;
+  const message = typeof err.message === 'string' && err.message ? err.message : undefined;
+  const detail = typeof err.detail === 'string' && err.detail ? err.detail : undefined;
+  return new CmsError(code, message, { detail, status, cause });
 }
 
 /** Parse with a zod schema, throwing a VALIDATION CmsError on failure. */

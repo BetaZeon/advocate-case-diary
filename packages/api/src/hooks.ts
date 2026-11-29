@@ -3,7 +3,7 @@
  * React bindings (TanStack Query v5). Works in Next.js client components and React Native.
  * Wrap your app in <QueryClientProvider> and <CmsClientProvider client={cmsClient}>.
  */
-import { createContext, createElement, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, createElement, useCallback, useContext, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import {
   keepPreviousData,
   useMutation,
@@ -27,16 +27,16 @@ import type {
   CreateCaseResult,
   DashboardData,
   DocumentCategory,
+  Paged,
   Profile,
+  QueueName,
   ReportData,
   ReportRequest,
 } from '@cms/shared';
-import type { Session, User } from '@supabase/supabase-js';
-import type { CmsClient } from './client';
+import type { AuthState, CmsClient, DocumentUrlOptions, ExportedFile, PairResult } from './client';
 import { toCmsError, type CmsError } from './errors';
-import type { Paged } from './internal';
 import { queryKeys } from './queryKeys';
-import * as auth from './auth';
+import * as auth from './profile';
 import * as cases from './cases';
 import * as companies from './companies';
 import * as documents from './documents';
@@ -134,50 +134,25 @@ function useCmsMutation<TData, TVars>(
   });
 }
 
-// ---------------------------------------------------------------- auth
+// ---------------------------------------------------------------- auth / pairing / profile
 
-export interface SessionState {
-  session: Session | null;
-  user: User | null;
-  isLoading: boolean;
-}
-
-/** Reactive auth session (subscribes to onAuthStateChange). */
-export function useSession(): SessionState {
+/** Reactive auth state: local 'unlocked'; http 'unknown' | 'unpaired' | 'paired' (any 401 → 'unpaired'). */
+export function useAuthState(): AuthState {
   const client = useCmsClient();
-  const [state, setState] = useState<SessionState>({ session: null, user: null, isLoading: true });
-  useEffect(() => {
-    let active = true;
-    void client.auth.getSession().then(({ data }) => {
-      if (active) setState({ session: data.session, user: data.session?.user ?? null, isLoading: false });
-    });
-    const { data } = client.auth.onAuthStateChange((_event, session) => {
-      if (active) setState({ session, user: session?.user ?? null, isLoading: false });
-    });
-    return () => {
-      active = false;
-      data.subscription.unsubscribe();
-    };
-  }, [client]);
-  return state;
+  const subscribe = useCallback((cb: () => void) => client.auth.subscribe(() => cb()), [client]);
+  const get = useCallback(() => client.auth.getState(), [client]);
+  return useSyncExternalStore(subscribe, get, get);
 }
 
-export function useProfile(options?: CmsQueryOptions<Profile | null>) {
-  return useCmsQuery(queryKeys.auth.profile(), auth.getProfile, options);
+export interface PairVars {
+  code: string;
+  deviceName?: string;
 }
 
-export function useSignIn(options?: CmsMutationOptions<Session, { identifier: string; password: string }>) {
+/** http: pair with the code shown on the phone. Clears the query cache so nothing from a previous pairing lingers. */
+export function usePair(options?: CmsMutationOptions<PairResult, PairVars>) {
   return useCmsMutation(
-    (c, v: { identifier: string; password: string }) => auth.signIn(c, v.identifier, v.password),
-    (qc) => qc.invalidateQueries({ queryKey: queryKeys.all }),
-    options,
-  );
-}
-
-/** Signs out and clears the whole query cache (no data from the previous session lingers). */
-export function useSignOut(options?: CmsMutationOptions<void, void>) {
-  return useCmsMutation(
-    (c) => auth.signOut(c),
+    (c, v: PairVars) => auth.pair(c, v.code, v.deviceName),
     (qc) => {
       qc.clear();
     },
@@ -185,32 +160,36 @@ export function useSignOut(options?: CmsMutationOptions<void, void>) {
   );
 }
 
-export function useSendPasswordReset(options?: CmsMutationOptions<void, { email: string; redirectTo?: string }>) {
-  return useCmsMutation((c, v: { email: string; redirectTo?: string }) => auth.sendPasswordReset(c, v.email, v.redirectTo), null, options);
-}
-
-/** Reset-link (recovery) flow only. Signed-in users: `useChangePassword`. */
-export function useUpdatePassword(options?: CmsMutationOptions<void, string>) {
-  return useCmsMutation((c, pw: string) => auth.updatePassword(c, pw), null, options);
-}
-
-export interface ChangePasswordVars {
-  currentPassword: string;
-  newPassword: string;
-}
-
-/** Re-verifies the current password, then sets the new one. */
-export function useChangePassword(options?: CmsMutationOptions<void, ChangePasswordVars>) {
-  return useCmsMutation((c, v: ChangePasswordVars) => auth.changePassword(c, v.currentPassword, v.newPassword), null, options);
-}
-
-/** rpc set_profile_phone; refreshes the cached profile. Pass null/'' to clear the number. */
-export function useSetProfilePhone(options?: CmsMutationOptions<string | null, string | null>) {
+/** http: unpair this browser (revokes the token) and clear the whole query cache. */
+export function useLogout(options?: CmsMutationOptions<void, void>) {
   return useCmsMutation(
-    (c, phone: string | null) => auth.setProfilePhone(c, phone),
-    (qc) => qc.invalidateQueries({ queryKey: queryKeys.auth.profile() }),
+    (c) => auth.logout(c),
+    (qc) => {
+      qc.clear();
+    },
     options,
   );
+}
+
+/** Alias of useLogout. */
+export const useUnpair = useLogout;
+
+export function useProfile(options?: CmsQueryOptions<Profile>) {
+  return useCmsQuery(queryKeys.auth.profile(), auth.getProfile, options);
+}
+
+export function useUpdateProfile(options?: CmsMutationOptions<Profile, auth.ProfileUpdateInput>) {
+  return useCmsMutation(
+    (c, patch: auth.ProfileUpdateInput) => auth.updateProfile(c, patch),
+    (qc, data) => {
+      qc.setQueryData(queryKeys.auth.profile(), data);
+    },
+    options,
+  );
+}
+
+export function useChangeVersion(options?: CmsQueryOptions<number>) {
+  return useCmsQuery(queryKeys.changes(), auth.getChangeVersion, options);
 }
 
 // ---------------------------------------------------------------- dashboard
@@ -221,7 +200,7 @@ export function useDashboard(options?: CmsQueryOptions<DashboardData>) {
 
 // ---------------------------------------------------------------- cases
 
-export function useQueue(queue: cases.QueueName, params: cases.CaseListParams = {}, options?: CmsQueryOptions<Paged<CaseListItem>>) {
+export function useQueue(queue: QueueName, params: cases.CaseListParams = {}, options?: CmsQueryOptions<Paged<CaseListItem>>) {
   return useCmsQuery(queryKeys.cases.list(queue, params), (c) => cases.listQueue(c, queue, params), {
     placeholderData: keepPreviousData,
     ...options,
@@ -397,14 +376,23 @@ export function useRestoreDocument(options?: CmsMutationOptions<void, DocumentVa
   );
 }
 
-/** Signed URL as a query (cached slightly shorter than its expiry). */
-export function useSignedUrl(storagePath: string | null | undefined, expiresIn = 300, options?: CmsQueryOptions<string>) {
-  return useCmsQuery(['cms', 'documents', 'signedUrl', storagePath ?? '', expiresIn], (c) => documents.getSignedUrl(c, storagePath as string, expiresIn), {
-    staleTime: Math.max(0, (expiresIn - 30) * 1000),
-    gcTime: Math.max(0, (expiresIn - 30) * 1000),
+/**
+ * View/download URL as a query. http: a one-time ticket URL (valid 5 min, cached 4 min); local: a file:// URI.
+ * Not invalidated by useLiveUpdates, so an open preview does not reload on unrelated changes.
+ */
+export function useDocumentUrl(documentId: string | null | undefined, opts: DocumentUrlOptions = {}, options?: CmsQueryOptions<string>) {
+  const ttl = 240_000;
+  return useCmsQuery(queryKeys.documents.url(documentId ?? '', !!opts.download), (c) => documents.getDocumentUrl(c, documentId as string, opts), {
+    staleTime: ttl,
+    gcTime: ttl,
     ...options,
-    enabled: !!storagePath && (options?.enabled ?? true),
+    enabled: !!documentId && (options?.enabled ?? true),
   });
+}
+
+/** @deprecated Use useDocumentUrl(documentId). Now takes a document id; `expiresIn` is ignored. */
+export function useSignedUrl(documentId: string | null | undefined, _expiresIn?: number, options?: CmsQueryOptions<string>) {
+  return useDocumentUrl(documentId, {}, options);
 }
 
 // ---------------------------------------------------------------- notifications
@@ -435,21 +423,44 @@ export function useMarkAllRead(options?: CmsMutationOptions<number, void>) {
   return useCmsMutation((c) => notifications.markAllNotificationsRead(c), invalidateNotifications, options);
 }
 
+const isDocumentUrlKey = (key: readonly unknown[]) => key[0] === 'cms' && key[1] === 'documents' && key[2] === 'url';
+
 /**
- * Subscribes to realtime notification inserts for `userId` and refreshes notification + dashboard
- * queries. Optional `onNotification` (e.g. show a toast / local push).
+ * Live refresh for both transports: subscribes to `client.subscribeChanges` (phone: engine.onChange; web: long-poll
+ * /api/changes) and invalidates every `queryKeys.all` query (except document URLs), debounced by `debounceMs`
+ * (default 300). `onChange(version)` is called for each change (e.g. to show a toast). Mount once near the root.
  */
-export function useRealtimeNotifications(userId: string | null | undefined, onNotification?: (n: AppNotification) => void): void {
+export function useLiveUpdates(onChange?: (version: number) => void, opts: { debounceMs?: number; enabled?: boolean } = {}): void {
   const client = useCmsClient();
   const qc = useQueryClient();
+  const cbRef = useRef(onChange);
+  cbRef.current = onChange;
+  const debounceMs = opts.debounceMs ?? 300;
+  const enabled = opts.enabled ?? true;
   useEffect(() => {
-    if (!userId) return;
-    return notifications.subscribeNotifications(client, userId, (n) => {
-      void invalidateNotifications(qc);
-      onNotification?.(n);
+    if (!enabled) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = client.subscribeChanges((version) => {
+      qc.setQueryData(queryKeys.changes(), version);
+      try {
+        cbRef.current?.(version);
+      } catch {
+        /* ignore subscriber errors */
+      }
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        void qc.invalidateQueries({
+          queryKey: queryKeys.all,
+          predicate: (q) => !isDocumentUrlKey(q.queryKey) && !(q.queryKey[1] === 'changes'),
+        });
+      }, debounceMs);
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, qc, userId]);
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [client, qc, debounceMs, enabled]);
 }
 
 // ---------------------------------------------------------------- settings
@@ -480,7 +491,7 @@ export function useReportData(params: reports.ReportParams | null | undefined, o
   );
 }
 
-export function useExportReport(options?: CmsMutationOptions<reports.ExportedFile, ReportRequest>) {
+export function useExportReport(options?: CmsMutationOptions<ExportedFile, ReportRequest>) {
   return useCmsMutation((c, req: ReportRequest) => reports.exportReport(c, req), null, options);
 }
 

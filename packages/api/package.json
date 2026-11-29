@@ -1,6 +1,6 @@
 {
   "name": "@cms/api",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
@@ -8,16 +8,22 @@
   "exports": {
     ".": "./src/index.ts",
     "./core": "./src/core.ts",
-    "./hooks": "./src/hooks.ts"
+    "./hooks": "./src/hooks.ts",
+    "./http": "./src/http.ts",
+    "./local": "./src/local.ts"
   },
   "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
   "dependencies": {
     "@cms/shared": "workspace:*",
-    "@cms/db-types": "workspace:*",
-    "@supabase/supabase-js": "^2.49.0",
     "@tanstack/react-query": "^5.75.0",
     "zod": "^3.24.0"
   },
   "peerDependencies": { "react": ">=18" },
-  "devDependencies": { "typescript": "^5.8.0", "vitest": "^3.1.0", "@types/react": "^19.0.0", "react": "^19.0.0" }
+  "devDependencies": {
+    "@cms/engine": "workspace:*",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0",
+    "@types/react": "^19.0.0",
+    "react": "^19.0.0"
+  }
 }

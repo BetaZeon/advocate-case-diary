@@ -1,11 +1,39 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_UPLOAD_BYTES, STORAGE_BUCKET } from '@cms/shared';
-import { finalizeUploadedDocument, uploadDocument } from '../documents';
+import { MAX_UPLOAD_BYTES } from '@cms/shared';
+import {
+  createCategory,
+  downloadDocument,
+  getDocumentUrl,
+  getSignedUrl,
+  listDocuments,
+  softDeleteDocument,
+  restoreDocument,
+  updateDocument,
+  uploadDocument,
+  validateUpload,
+} from '../documents';
 import { createMockClient } from './mockClient';
 
 const CASE = '11111111-1111-4111-8111-111111111111';
 const CAT = '33333333-3333-4333-8333-333333333333';
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+describe('validateUpload', () => {
+  it('derives MIME from the extension and accepts a known explicit MIME', () => {
+    expect(validateUpload('FIR copy.JPG', 10)).toBe('image/jpeg');
+    expect(validateUpload('a.pdf', 10, 'application/pdf')).toBe('application/pdf');
+    expect(validateUpload('a.pdf', 10, 'text/evil')).toBe('application/pdf');
+  });
+  it('accepts exactly 25 MB and rejects more', () => {
+    expect(validateUpload('ok.pdf', MAX_UPLOAD_BYTES)).toBe('application/pdf');
+    expect(() => validateUpload('big.pdf', MAX_UPLOAD_BYTES + 1)).toThrow(/too large/);
+  });
+  it.each(['virus.exe', 'notes.txt', 'noext', 'image.gif'])('rejects disallowed extension %s', (name) => {
+    expect(() => validateUpload(name, 10)).toThrow(/File type not allowed/);
+  });
+  it('rejects empty files', () => {
+    expect(() => validateUpload('a.pdf', 0)).toThrow(/empty/);
+  });
+});
 
 describe('uploadDocument', () => {
   it('rejects files over 25 MB without uploading', async () => {
@@ -13,12 +41,6 @@ describe('uploadDocument', () => {
     const body = new Uint8Array(MAX_UPLOAD_BYTES + 1);
     await expect(uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'big.pdf', body })).rejects.toMatchObject({ code: 'VALIDATION' });
     expect(calls.upload).toHaveLength(0);
-  });
-
-  it('accepts exactly 25 MB', async () => {
-    const { client } = createMockClient({ rpc: () => ({ data: 'doc-1', error: null }) });
-    const body = new Uint8Array(MAX_UPLOAD_BYTES);
-    await expect(uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'ok.pdf', body })).resolves.toMatchObject({ documentId: 'doc-1' });
   });
 
   it.each(['virus.exe', 'notes.txt', 'noext', 'image.gif'])('rejects disallowed extension %s', async (fileName) => {
@@ -29,129 +51,96 @@ describe('uploadDocument', () => {
     expect(calls.upload).toHaveLength(0);
   });
 
-  it('rejects empty files', async () => {
-    const { client } = createMockClient();
+  it('rejects empty bodies and missing input', async () => {
+    const { client, calls } = createMockClient();
     await expect(uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'a.pdf', body: new ArrayBuffer(0) })).rejects.toMatchObject({
       code: 'VALIDATION',
     });
+    await expect(uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'a.pdf' })).rejects.toMatchObject({ code: 'VALIDATION' });
+    expect(calls.upload).toHaveLength(0);
   });
 
-  it('builds `${userId}/${caseId}/${uuid}-${safeName}`, derives MIME, registers, reports progress', async () => {
-    const progress: number[] = [];
-    const { client, calls } = createMockClient({ userId: 'user-9', rpc: () => ({ data: 'doc-42', error: null }) });
-    const res = await uploadDocument(client, {
-      caseId: CASE,
-      categoryId: CAT,
-      fileName: 'FIR copy (1).JPG',
-      body: new Blob([new Uint8Array(1234)]),
-      onProgress: (p) => progress.push(p),
+  it('passes trimmed name, derived MIME, body and progress to the transport; maps the result', async () => {
+    const progress = (f: number) => void f;
+    const body = new Blob([new Uint8Array(1234)]);
+    const { client, calls } = createMockClient({
+      upload: () => ({ document_id: 'doc-42', storage_path: `${CASE}/u-FIR.JPG`, mime_type: 'image/jpeg', size_bytes: 1234 }),
     });
-    const up = calls.upload[0]!;
-    expect(up.bucket).toBe(STORAGE_BUCKET);
-    const [uid, cid, last] = up.path.split('/');
-    expect(uid).toBe('user-9');
-    expect(cid).toBe(CASE);
-    expect(UUID_RE.test(last!.slice(0, 36))).toBe(true);
-    expect(last!.slice(36)).toBe('-FIR_copy_1_.JPG');
-    expect(up.opts).toMatchObject({ contentType: 'image/jpeg', upsert: false });
-    expect(calls.rpc).toEqual([
-      {
-        name: 'register_document',
-        args: {
-          p_case_id: CASE,
-          p_category_id: CAT,
-          p_file_name: 'FIR copy (1).JPG',
-          p_storage_path: up.path,
-          p_mime_type: 'image/jpeg',
-          p_size_bytes: 1234,
-        },
-      },
+    const res = await uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: ' FIR copy (1).JPG ', body, onProgress: progress });
+    expect(calls.upload).toEqual([
+      { caseId: CASE, categoryId: CAT, fileName: 'FIR copy (1).JPG', mimeType: 'image/jpeg', body, fileUri: undefined, move: undefined, onProgress: progress },
     ]);
-    expect(res).toEqual({ documentId: 'doc-42', storagePath: up.path, mimeType: 'image/jpeg', sizeBytes: 1234 });
-    expect(progress).toEqual([0, 1]);
+    expect(res).toEqual({ documentId: 'doc-42', storagePath: `${CASE}/u-FIR.JPG`, mimeType: 'image/jpeg', sizeBytes: 1234 });
   });
 
-  it('removes the uploaded object when register_document fails (no orphans)', async () => {
-    const { client, calls } = createMockClient({
-      rpc: () => ({ data: null, error: { code: 'P0001', message: 'NOT_FOUND: case not found' } }),
-    });
+  it('fileUri: validates the extension, and the size when sizeBytes is given', async () => {
+    const { client, calls } = createMockClient();
+    await uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'scan.pdf', fileUri: 'file:///cache/scan.pdf', move: true });
+    expect(calls.upload[0]).toMatchObject({ fileUri: 'file:///cache/scan.pdf', move: true, mimeType: 'application/pdf', body: undefined });
     await expect(
-      uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'a.pdf', body: new Uint8Array(5) }),
-    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
-    expect(calls.upload).toHaveLength(1);
-    expect(calls.remove).toEqual([{ bucket: STORAGE_BUCKET, paths: [calls.upload[0]!.path] }]);
-  });
-
-  it('on a NETWORK error during registration returns the existing row id (RPC had committed) and keeps the object', async () => {
-    const { client, calls } = createMockClient({
-      rpc: () => ({ data: null, error: { message: 'TypeError: Failed to fetch' } }),
-      from: () => ({ data: { id: 'doc-committed' }, error: null }),
-    });
-    const res = await uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'a.pdf', body: new Uint8Array(5) });
-    expect(res.documentId).toBe('doc-committed');
-    expect(calls.from).toHaveLength(1);
-    expect(calls.from[0]).toMatchObject({ table: 'case_documents' });
-    expect(calls.from[0]!.chain).toContainEqual({ method: 'eq', args: ['storage_path', calls.upload[0]!.path] });
-    expect(calls.remove).toHaveLength(0);
-  });
-
-  it('on a NETWORK error with no registered row removes the object and rethrows NETWORK', async () => {
-    const { client, calls } = createMockClient({
-      rpc: () => ({ data: null, error: { message: 'Failed to fetch' } }),
-      from: () => ({ data: null, error: null }),
-    });
-    await expect(uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'a.pdf', body: new Uint8Array(5) })).rejects.toMatchObject({
-      code: 'NETWORK',
-    });
-    expect(calls.remove).toEqual([{ bucket: STORAGE_BUCKET, paths: [calls.upload[0]!.path] }]);
-  });
-
-  it('on a NETWORK error when the lookup also fails keeps the object (orphan sweep) and rethrows NETWORK', async () => {
-    const { client, calls } = createMockClient({
-      rpc: () => ({ data: null, error: { message: 'Failed to fetch' } }),
-      from: () => ({ data: null, error: { message: 'Failed to fetch' } }),
-    });
-    await expect(uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'a.pdf', body: new Uint8Array(5) })).rejects.toMatchObject({
-      code: 'NETWORK',
-    });
-    expect(calls.remove).toHaveLength(0);
-  });
-
-  it('does not look up the row for definitive (non-NETWORK) errors', async () => {
-    const { client, calls } = createMockClient({
-      rpc: () => ({ data: null, error: { code: 'P0001', message: 'VALIDATION: uploaded file not found' } }),
-    });
-    await expect(uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'a.pdf', body: new Uint8Array(5) })).rejects.toMatchObject({
+      uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'scan.pdf', fileUri: 'file:///x', sizeBytes: MAX_UPLOAD_BYTES + 1 }),
+    ).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'scan.exe', fileUri: 'file:///x' })).rejects.toMatchObject({
       code: 'VALIDATION',
     });
-    expect(calls.from).toHaveLength(0);
-    expect(calls.remove).toHaveLength(1);
-  });
-
-  it('maps a storage upload error to STORAGE and does not register', async () => {
-    const { client, calls } = createMockClient({
-      upload: () => ({ data: null, error: { __isStorageError: true, name: 'StorageApiError', message: 'Bucket not found' } }),
-    });
-    await expect(uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'a.docx', body: new Uint8Array(5) })).rejects.toMatchObject({
-      code: 'STORAGE',
-    });
-    expect(calls.rpc).toHaveLength(0);
-  });
-
-  it('requires a session', async () => {
-    const { client } = createMockClient({ userId: null });
-    await expect(uploadDocument(client, { caseId: CASE, categoryId: CAT, fileName: 'a.pdf', body: new Uint8Array(5) })).rejects.toMatchObject({
-      code: 'AUTH',
-    });
+    expect(calls.upload).toHaveLength(1);
   });
 });
 
-describe('finalizeUploadedDocument', () => {
-  it('registers an object uploaded by the caller', async () => {
-    const { client, calls } = createMockClient({ rpc: () => ({ data: 'doc-7', error: null }) });
-    const p = { caseId: CASE, categoryId: CAT, fileName: 'x.pdf', storagePath: `user-1/${CASE}/u-x.pdf`, mimeType: 'application/pdf', sizeBytes: 9 };
-    await expect(finalizeUploadedDocument(client, p)).resolves.toBe('doc-7');
-    expect(calls.rpc[0]!.name).toBe('register_document');
-    expect(calls.remove).toHaveLength(0);
+describe('document metadata calls', () => {
+  it('listDocuments maps flags', async () => {
+    const { client, calls } = createMockClient({ call: () => [] });
+    await listDocuments(client, CASE);
+    await listDocuments(client, CASE, { includeDeleted: true });
+    await listDocuments(client, CASE, { onlyDeleted: true });
+    expect(calls.call).toEqual([
+      { method: 'list_documents', args: { case_id: CASE } },
+      { method: 'list_documents', args: { case_id: CASE, include_deleted: true } },
+      { method: 'list_documents', args: { case_id: CASE, only_deleted: true } },
+    ]);
+  });
+
+  it('createCategory validates and trims', async () => {
+    const { client, calls } = createMockClient({ call: () => ({ id: 'c', name: 'Bills' }) });
+    await expect(createCategory(client, ' x ')).rejects.toMatchObject({ code: 'VALIDATION' });
+    await createCategory(client, '  Bills ');
+    expect(calls.call).toEqual([{ method: 'create_category', args: { name: 'Bills' } }]);
+  });
+
+  it('updateDocument validates, skips empty patches and drops undefined', async () => {
+    const { client, calls } = createMockClient();
+    await expect(updateDocument(client, 'd1', { fileName: '   ' })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await updateDocument(client, 'd1', {});
+    await updateDocument(client, 'd1', { fileName: ' new.pdf ' });
+    await updateDocument(client, 'd1', { categoryId: CAT });
+    expect(calls.call).toEqual([
+      { method: 'update_document', args: { p_document_id: 'd1', p_file_name: 'new.pdf' } },
+      { method: 'update_document', args: { p_document_id: 'd1', p_category_id: CAT } },
+    ]);
+  });
+
+  it('soft delete / restore', async () => {
+    const { client, calls } = createMockClient();
+    await softDeleteDocument(client, 'd1');
+    await restoreDocument(client, 'd1');
+    expect(calls.call.map((c) => [c.method, c.args])).toEqual([
+      ['soft_delete_document', { p_document_id: 'd1' }],
+      ['restore_document', { p_document_id: 'd1' }],
+    ]);
+  });
+
+  it('getDocumentUrl / deprecated getSignedUrl use client.documentUrl with a document id', async () => {
+    const { client, calls } = createMockClient();
+    await expect(getDocumentUrl(client, 'd1', { download: true })).resolves.toBe('file:///docs/d1');
+    await getSignedUrl(client, 'd2', 60, { download: 'name.pdf' });
+    expect(calls.documentUrl).toEqual([
+      { documentId: 'd1', opts: { download: true } },
+      { documentId: 'd2', opts: { download: true } },
+    ]);
+  });
+
+  it('downloadDocument is http-only', async () => {
+    const { client } = createMockClient({ kind: 'local' });
+    await expect(downloadDocument(client, 'd1')).rejects.toMatchObject({ code: 'VALIDATION' });
   });
 });

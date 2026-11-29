@@ -66,6 +66,8 @@ export interface PairedDevice {
 export interface DailyJobsResult {
   overdue_created: number;
   documents_purged: number;
+  orphans_removed?: number;
+  storage_errors?: number;
 }
 
 type RpcMethods = Omit<RpcContract, 'set_profile_phone' | 'register_document'>;

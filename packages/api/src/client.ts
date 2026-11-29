@@ -1,73 +1,106 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Database } from '@cms/db-types';
+/**
+ * The transport every @cms/api function takes as its first argument.
+ *  - Phone app: `createLocalClient(engine)` (./local) calls the in-process @cms/engine.
+ *  - Web portal: `createHttpClient()` (./http) calls the phone over HTTP (PHONE_HTTP in @cms/shared).
+ */
+import type { EngineArgs, EngineMethodName, EngineResult, ReportRequest, UploadResult } from '@cms/shared';
 
-/** The typed Supabase client every @cms/api function takes as its first argument. */
-export type CmsClient = SupabaseClient<Database>;
+export type CmsClientKind = 'local' | 'http';
 
 /**
- * Minimal key/value storage used to persist the auth session.
- * Web: omit (defaults to localStorage). Mobile: pass `AsyncStorage` from
- * `@react-native-async-storage/async-storage` (or an expo-secure-store adapter) — its
- * getItem/setItem/removeItem signatures match this interface as-is.
+ * - local: always 'unlocked' (the phone app runs its own PIN lock above this layer).
+ * - http: 'unknown' (token stored, not yet verified) | 'unpaired' (no/expired token) | 'paired'.
  */
-export interface CmsAuthStorage {
-  getItem(key: string): string | null | Promise<string | null>;
-  setItem(key: string, value: string): void | Promise<void>;
-  removeItem(key: string): void | Promise<void>;
+export type AuthState = 'unknown' | 'unpaired' | 'paired' | 'unlocked';
+
+export interface PairResult {
+  /** Token expires after this many idle minutes (PHONE_SERVER_DEFAULTS.tokenIdleMinutes). */
+  idleTimeoutMinutes: number;
 }
 
-export interface CmsClientConfig {
-  url: string;
-  anonKey: string;
-  /** Session storage adapter (AsyncStorage on React Native). */
-  storage?: CmsAuthStorage;
-  /** true on web (password-reset / magic links land with tokens in the URL); false on mobile. Default true. */
-  detectSessionInUrl?: boolean;
-  /** Optional custom fetch (tests, RN polyfills). Defaults to global fetch. */
-  fetch?: typeof fetch;
-  /** Optional auth storage key override. */
-  storageKey?: string;
+export interface CmsAuth {
+  getState(): AuthState;
+  /** Called on every state change. Returns an unsubscribe function. */
+  subscribe(cb: (state: AuthState) => void): () => void;
+  /** http: a token is stored and has not been rejected. local: always true. */
+  isPaired(): boolean;
+  /** http: exchange the 6-digit code shown on the phone for a token. local: throws VALIDATION. */
+  pair(code: string, deviceName?: string): Promise<PairResult>;
+  /** http: revoke the token on the phone (best effort) and forget it. local: no-op. */
+  logout(): Promise<void>;
+  /** http: GET /api/session → 'paired' | 'unpaired' (throws NETWORK when the phone is unreachable). local: 'unlocked'. */
+  checkSession(): Promise<AuthState>;
 }
 
-interface ResolvedConfig {
-  url: string;
-  anonKey: string;
-  fetch?: typeof fetch;
+export type UploadBody = Blob | ArrayBuffer | Uint8Array;
+
+export interface TransportUploadParams {
+  caseId: string;
+  categoryId: string;
+  fileName: string;
+  mimeType?: string;
+  /** File bytes (web; or small in-memory files on the phone). */
+  body?: UploadBody;
+  /** Phone only: local file path or file:// URI (e.g. from expo-document-picker / camera). */
+  fileUri?: string;
+  /** Phone only: move instead of copy the source file. Default: the local client's `moveUploads` option. */
+  move?: boolean;
+  /** 0..1. http with XMLHttpRequest reports real progress; otherwise only 0 and 1. */
+  onProgress?: (fraction: number) => void;
 }
 
-const configs = new WeakMap<object, ResolvedConfig>();
+export interface DocumentUrlOptions {
+  /** http: ask the phone for Content-Disposition: attachment. */
+  download?: boolean;
+}
 
-export function createCmsClient(config: CmsClientConfig): CmsClient {
-  const url = config.url.replace(/\/+$/, '');
-  const client = createClient<Database>(url, config.anonKey, {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-      detectSessionInUrl: config.detectSessionInUrl ?? true,
-      ...(config.storage ? { storage: config.storage } : {}),
-      ...(config.storageKey ? { storageKey: config.storageKey } : {}),
+/** An exported report. http: `data` (bytes). local: `path` + `uri` of a temp file written by the engine. */
+export interface ExportedFile {
+  fileName: string;
+  mimeType: string;
+  /** http client: raw bytes. Web: `new Blob([data], { type: mimeType })`. */
+  data?: ArrayBuffer;
+  /** local client: absolute file path on the phone. */
+  path?: string;
+  /** local client: `file://` URI of `path` (for expo-sharing / expo-file-system). */
+  uri?: string;
+}
+
+export interface CmsClient {
+  readonly kind: CmsClientKind;
+  call<M extends EngineMethodName>(method: M, args: EngineArgs<M>): Promise<EngineResult<M>>;
+  uploadDocument(p: TransportUploadParams): Promise<UploadResult>;
+  /** http: absolute one-time ticket URL (valid PHONE_SERVER_DEFAULTS.fileTicketSeconds, no auth header needed).
+   *  local: `file://` URI of the stored file. */
+  documentUrl(documentId: string, opts?: DocumentUrlOptions): Promise<string>;
+  exportReport(req: ReportRequest): Promise<ExportedFile>;
+  /** Calls `cb(version)` after every committed write. local: engine.onChange; http: long-poll /api/changes. */
+  subscribeChanges(cb: (version: number) => void): () => void;
+  readonly auth: CmsAuth;
+}
+
+/** Tiny observable used by both clients for auth state. */
+export function createAuthStateStore(initial: AuthState) {
+  let state = initial;
+  const listeners = new Set<(s: AuthState) => void>();
+  return {
+    get: () => state,
+    set(next: AuthState) {
+      if (next === state) return;
+      state = next;
+      for (const l of [...listeners]) {
+        try {
+          l(next);
+        } catch {
+          /* listener errors must not break the transport */
+        }
+      }
     },
-    ...(config.fetch ? { global: { fetch: config.fetch } } : {}),
-  });
-  configs.set(client, { url, anonKey: config.anonKey, fetch: config.fetch });
-  return client;
-}
-
-/**
- * Internal: URL/key/fetch of a client. Works for clients created by createCmsClient and,
- * as a fallback, any supabase-js client (reads its protected supabaseUrl/supabaseKey).
- */
-export function getClientConfig(client: CmsClient): ResolvedConfig {
-  const known = configs.get(client);
-  if (known) return known;
-  const raw = client as unknown as { supabaseUrl?: unknown; supabaseKey?: unknown };
-  if (typeof raw.supabaseUrl === 'string' && typeof raw.supabaseKey === 'string') {
-    return { url: raw.supabaseUrl.replace(/\/+$/, ''), anonKey: raw.supabaseKey };
-  }
-  throw new Error('Unknown Supabase client: create it with createCmsClient()');
-}
-
-/** Register URL/key for a client not created by createCmsClient (e.g. a Next.js SSR client from @supabase/ssr). */
-export function registerClientConfig(client: CmsClient, config: { url: string; anonKey: string; fetch?: typeof fetch }): void {
-  configs.set(client, { url: config.url.replace(/\/+$/, ''), anonKey: config.anonKey, fetch: config.fetch });
+    subscribe(cb: (s: AuthState) => void): () => void {
+      listeners.add(cb);
+      return () => {
+        listeners.delete(cb);
+      };
+    },
+  };
 }

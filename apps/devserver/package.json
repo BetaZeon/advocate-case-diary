@@ -1,0 +1,25 @@
+{
+  "name": "devserver",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Phone simulator: runs @cms/engine on node:sqlite and serves the web export + /api (docs/PHONE_SERVER.md).",
+  "scripts": {
+    "dev": "CMS_DEV_CORS_ORIGIN=${CMS_DEV_CORS_ORIGIN:-http://localhost:3000} node --disable-warning=ExperimentalWarning --import tsx src/main.ts --fresh",
+    "start": "node --disable-warning=ExperimentalWarning --import tsx src/main.ts",
+    "start:e2e": "CMS_DEV_PAIRING_CODE=${CMS_DEV_PAIRING_CODE:-123456} node --disable-warning=ExperimentalWarning --import tsx src/main.ts --fresh",
+    "typecheck": "tsc --noEmit",
+    "test": "node --disable-warning=ExperimentalWarning --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@cms/engine": "workspace:*",
+    "@cms/shared": "workspace:*",
+    "playwright": "^1.52.0",
+    "tsx": "^4.20.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "exceljs": "^4.4.0",
+    "typescript": "^5.8.0"
+  }
+}
