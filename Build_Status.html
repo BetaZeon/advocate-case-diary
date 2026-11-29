@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build Status — Advocate Case Management System</title>
+<style>
+  :root{--ink:#1c2533;--muted:#5b6678;--line:#dfe4ec;--bg:#f6f8fb;--card:#fff;--navy:#1d3557;--ok:#2f6f4f;--ok-bg:#e9f5ee;--warn:#a15c07;--warn-bg:#fef4e6;--todo:#5b3fa0;--todo-bg:#f1ecfb}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+  .wrap{max-width:1000px;margin:0 auto;padding:40px 24px 80px}
+  h1{margin:0 0 4px;font-size:28px;color:var(--navy)}
+  .sub{color:var(--muted);margin:0}
+  h2{margin:44px 0 12px;font-size:20px;color:var(--navy);border-bottom:2px solid var(--line);padding-bottom:6px}
+  h3{margin:22px 0 8px;font-size:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:12px 0}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:20px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .stat b{display:block;font-size:26px;color:var(--navy);line-height:1.2}
+  .stat span{color:var(--muted);font-size:13px}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);font-size:14px}
+  th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:#eef2f8;color:var(--navy);font-weight:600}
+  td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:2px 8px;border-radius:99px;white-space:nowrap}
+  .ok{color:var(--ok);background:var(--ok-bg)} .warn{color:var(--warn);background:var(--warn-bg)} .todo{color:var(--todo);background:var(--todo-bg)}
+  pre{background:#0f1b2d;color:#e6edf6;padding:14px 16px;border-radius:8px;overflow:auto;font-size:13px;line-height:1.5}
+  code{background:#eef2f8;padding:1px 5px;border-radius:4px;font-size:13px}
+  pre code{background:none;padding:0}
+  ul,ol{margin:6px 0;padding-left:22px}
+  li{margin:3px 0}
+  .banner{background:var(--ok-bg);border:1px solid #bfe0cc;color:var(--ok);border-radius:10px;padding:14px 18px;margin-top:20px;font-weight:600}
+  footer{margin-top:50px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Build Status: Advocate Case Management System</h1>
+<p class="sub">Built from BRD v2.0 · status as of 29 Nov 2026 · git <code>80210c1</code></p>
+
+<div class="banner">Ready to run locally and to deploy. All test suites pass. Nothing has been deployed to the cloud yet: that needs your accounts (see §6).</div>
+
+<div class="stats">
+  <div class="stat"><b>3</b><span>apps: Android, web portal, backend</span></div>
+  <div class="stat"><b>503</b><span>automated tests, all passing</span></div>
+  <div class="stat"><b>16</b><span>database migrations</span></div>
+  <div class="stat"><b>15/15</b><span>review findings fixed</span></div>
+  <div class="stat"><b>~23.8k</b><span>lines of source, 250 files</span></div>
+</div>
+
+<h2>1. What was built</h2>
+<table>
+  <tr><th style="width:24%">Part</th><th>Contents</th><th style="width:22%">Location</th></tr>
+  <tr><td><b>Backend</b><br>Supabase</td><td>
+    <ul>
+      <li>PostgreSQL schema where each advocate can only see their own rows.</li>
+      <li>Every status change runs as one database action that checks the rule, logs it in the case's activity history and sends a notification.</li>
+      <li>Queue views with days-pending counts, plus dashboard, search and the 9 reports.</li>
+      <li>Private document storage.</li>
+      <li>Daily jobs for overdue reminders and the trash purge.</li>
+      <li>Demo data: 6 insurance companies and 40 cases.</li>
+    </ul></td><td><code>supabase/</code></td></tr>
+  <tr><td><b>Server functions</b></td><td>
+    <ul>
+      <li>Excel/PDF report export.</li>
+      <li>Login by mobile number, with a lockout after 5 failed attempts.</li>
+      <li>Trash purge and cleanup of files with no matching record.</li>
+    </ul></td><td><code>supabase/functions/</code></td></tr>
+  <tr><td><b>Shared rules &amp; data layer</b></td><td>
+    <ul>
+      <li>Statuses, the allowed transitions, validation and the database contract.</li>
+      <li>A single typed data layer and React hooks, used by both the web portal and the Android app.</li>
+    </ul></td><td><code>packages/shared</code>, <code>packages/api</code></td></tr>
+  <tr><td><b>Web portal</b><br>Next.js</td><td>
+    <ul>
+      <li>Dashboard and all 12 menu items from the BRD.</li>
+      <li>Queue tables with a one-click action on each row.</li>
+      <li>Case form, and case detail with Overview, Tracking, Documents and Activity tabs.</li>
+      <li>Companies, reports, live notifications and settings.</li>
+    </ul></td><td><code>apps/web</code></td></tr>
+  <tr><td><b>Android app</b><br>Expo</td><td>
+    <ul>
+      <li>The same features as the web portal, laid out for a phone.</li>
+      <li>Camera scanning (edge detection, crop, several pages combined into one PDF).</li>
+      <li>An upload queue that survives restarts and retries when the connection comes back.</li>
+      <li>Ready-made build profiles for an installable APK.</li>
+    </ul></td><td><code>apps/mobile</code></td></tr>
+  <tr><td><b>Docs</b></td><td>Setup and quick start, production deployment and go-live checklist, and the domain rules and BRD-gap decisions.</td><td><code>README.md</code>, <code>docs/</code></td></tr>
+</table>
+
+<h2>2. Test results (final run, after a clean database reset)</h2>
+<table>
+  <tr><th>Suite</th><th>What it covers</th><th class="num">Result</th></tr>
+  <tr><td>Database (pgTAP)</td><td>Data isolation between users, every allowed and blocked transition, queue membership, duplicates, documents, dashboard, search, reports, no client deletes, IST dates</td><td class="num"><span class="tag ok">276 / 276</span></td></tr>
+  <tr><td>Server functions</td><td>All 9 reports in both formats, authorisation, mobile login and lockout, trash and stray-file purge</td><td class="num"><span class="tag ok">44 / 44</span></td></tr>
+  <tr><td>Data layer</td><td>Mapping of actions to database calls, uploads, error handling, sign-in routing</td><td class="num"><span class="tag ok">83 / 83</span></td></tr>
+  <tr><td>Shared rules</td><td>Status transitions and validation</td><td class="num"><span class="tag ok">20 / 20</span></td></tr>
+  <tr><td>Web unit tests</td><td>Redirect safety, upload progress, helpers</td><td class="num"><span class="tag ok">25 / 25</span></td></tr>
+  <tr><td>Web end-to-end (Playwright)</td><td>Every BRD workflow in a real browser, security headers, password reset</td><td class="num"><span class="tag ok">29 / 29</span></td></tr>
+  <tr><td>Android unit tests</td><td>Upload queue, PDF merge, action and case forms</td><td class="num"><span class="tag ok">26 / 26</span></td></tr>
+  <tr><td>Builds &amp; static checks</td><td>Type checks for all packages, web and Android lint, web production build, Android bundle, Android native project generation, <code>expo-doctor</code> 20/20</td><td class="num"><span class="tag ok">all pass</span></td></tr>
+  <tr><td>Manual check on an Android emulator</td><td>Login, queues, actions, case create and edit, scan → PDF → upload, offline queue, export, notifications, change password, phone setting</td><td class="num"><span class="tag ok">worked</span></td></tr>
+</table>
+
+<h2>3. BRD coverage</h2>
+<div class="card">
+  <p>An independent reviewer mapped every BRD section (§3–§21) and acceptance criteria AC-01 to AC-15 to the code. After the fixes, all of them are <span class="tag ok">Done</span>. Two items have limits, listed in §5:</p>
+  <ul>
+    <li><b>§17.2 automatic session expiry:</b> sessions use 1-hour tokens. An inactivity timeout is a Supabase setting on paid plans and is documented, not enforced in code.</li>
+    <li><b>AC-12 web/mobile sync:</b> it works through the shared backend, so a change on one shows on the other after a refresh. It was tested on an emulator, not yet on a physical phone.</li>
+  </ul>
+  <p>The BRD gaps flagged in <code>BRD_Analysis.html</code> were resolved as you approved:</p>
+  <ul>
+    <li>Jawabdawa uses a single stage, and its Pending list shows only cases already sent.</li>
+    <li>"Needs registration?" is asked when a case is created. Cases in registration are kept out of the document lists, and their overdue count starts on transfer.</li>
+    <li>Overdue reminders, with thresholds you can configure.</li>
+    <li>Confirmation dialogs before major actions.</li>
+    <li>Courier fields on receipts and dispatches.</li>
+    <li>Deleted documents stay in a 30-day trash.</li>
+    <li>Mandatory fields are enforced, case IDs use the <code>CMS-YYYY-NNNNN</code> format, and archived or closed cases can be restored.</li>
+  </ul>
+</div>
+
+<h2>4. How to run it</h2>
+<pre><code># one-time
+pnpm install
+pnpm db:start                 # Docker must be running; prints the local keys
+
+# web portal → http://localhost:3000
+pnpm --filter web dev
+
+# Android (emulator; the scanner needs this dev build, not Expo Go)
+cd apps/mobile && npx expo run:android
+
+# all tests
+pnpm db:test && pnpm test:functions && pnpm test
+pnpm --filter web e2e</code></pre>
+<p><b>Demo login (local only):</b> <code>advocate@example.com</code> / <code>Password123!</code>, or mobile <code>9876543210</code>. The env files <code>apps/web/.env.local</code> and <code>apps/mobile/.env</code> are already filled in with the local development keys and are not committed. Full instructions are in <code>README.md</code>.</p>
+
+<h2>5. Known limitations</h2>
+<table>
+  <tr><th style="width:30%">Item</th><th>Detail</th></tr>
+  <tr><td><span class="tag warn">PDF + Hindi</span></td><td>PDF reports use a built-in font, so Hindi text prints as <code>?</code>. Excel exports keep Hindi. Fix: embed a Devanagari font (e.g. Noto Sans Devanagari) in the export function.</td></tr>
+  <tr><td><span class="tag warn">Phone-login lockout</span></td><td>After 5 wrong attempts, login by that mobile number is locked for 15 minutes. Anyone who knows the number can trigger this on purpose. Email login is unaffected, and an admin unlock is documented.</td></tr>
+  <tr><td><span class="tag warn">Seeded documents</span></td><td>The 31 demo documents are records only, with no files behind them, so opening them returns "not found". Real uploads work.</td></tr>
+  <tr><td><span class="tag warn">Not yet tested</span></td><td>A physical Android phone, a cloud <code>eas build</code>, and scanning a real multi-page paper document. All of these were checked only on an emulator.</td></tr>
+  <tr><td><span class="tag warn">Mobile password reset</span></td><td>The reset email opens the web reset page; there is no in-app reset screen.</td></tr>
+  <tr><td><span class="tag warn">Content-Security-Policy</span></td><td>It allows inline scripts, because Next.js needs them unless nonce middleware is added. All other headers are strict.</td></tr>
+</table>
+
+<h2>6. What needs you</h2>
+<ol>
+  <li><b>Production deployment</b> <span class="tag todo">your accounts</span>: a Supabase project in the Mumbai region, Vercel for the web portal and an Expo/EAS account for the APK. Follow <code>docs/DEPLOYMENT.md</code>; it ends with a go-live checklist. Create the advocate's login through the Supabase invite, because public sign-up is turned off.</li>
+  <li><b>Legal check</b>: the data-protection (DPDP) section of the deployment guide gives a 72-hour breach-reporting window. Please confirm that with counsel.</li>
+  <li><b>Template file</b>: the Expo template created <code>apps/mobile/.claude/settings.json</code>, which turns on an Expo plugin for Claude Code. It is not committed. Keep it or delete it.</li>
+  <li><b>Test on a real phone</b>: install the preview APK (<code>eas build -p android --profile preview</code>) and scan a real multi-page document.</li>
+</ol>
+
+<h2>7. How it was built</h2>
+<table>
+  <tr><th style="width:18%">Wave</th><th>Work</th><th style="width:14%">Commit</th></tr>
+  <tr><td>0</td><td>Monorepo setup and the shared contracts: statuses, transition rules, validation and the database layout</td><td><code>686672a</code></td></tr>
+  <tr><td>1 (parallel)</td><td>Database agent (backend and 225 tests) and data-layer agent</td><td><code>f6f4806</code></td></tr>
+  <tr><td>2 (parallel)</td><td>Web, Android and server-functions/docs agents</td><td><code>e7b03c5</code>, <code>b3e6ba6</code></td></tr>
+  <tr><td>3</td><td>Independent security and BRD-coverage review (1 high, 4 medium, 10 low findings), then a fixer agent and an Android follow-up</td><td><code>19bf523</code>, <code>80210c1</code></td></tr>
+  <tr><td>Final</td><td>Clean database reset and a full re-run of every suite (this page)</td><td></td></tr>
+</table>
+
+<footer>Generated locally in the workspace. Requirements source: Advocate_Case_Management_System_BRD_v2.pdf · Gap analysis: BRD_Analysis.html</footer>
+</div>
+</body>
+</html>
