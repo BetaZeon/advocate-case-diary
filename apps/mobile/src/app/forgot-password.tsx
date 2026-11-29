@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 import { z } from 'zod';
 import { useSendPasswordReset } from '@cms/api';
+import { PASSWORD_RESET_REDIRECT } from '@/auth/recoveryLink';
 import { Screen } from '@/components/Screen';
 import { TextField } from '@/components/fields';
 import { Button, Card, InlineError } from '@/components/ui';
@@ -21,8 +22,8 @@ export default function ForgotPasswordScreen() {
     const r = emailSchema.safeParse(email);
     if (!r.success) return setErr(r.error.issues[0]?.message);
     setErr(undefined);
-    // No redirectTo: the link opens the web portal's reset page configured in Supabase Auth (Site URL).
-    reset.mutate({ email: r.data });
+    // The email link lands in the app (allowed by supabase/config.toml additional_redirect_urls: cmsmobile://**).
+    reset.mutate({ email: r.data, redirectTo: PASSWORD_RESET_REDIRECT });
   };
 
   return (
@@ -33,7 +34,7 @@ export default function ForgotPasswordScreen() {
             <>
               <Text style={styles.title}>Check your email</Text>
               <Text style={styles.text}>
-                If an account exists for {email.trim()}, a password reset link has been sent. Open it to choose a new password, then sign in here.
+                If an account exists for {email.trim()}, a password reset link has been sent. Open it on this phone to choose a new password in the app.
               </Text>
             </>
           ) : (

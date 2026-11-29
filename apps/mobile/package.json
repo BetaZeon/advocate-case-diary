@@ -59,5 +59,14 @@
     "export:android": "expo export --platform android",
     "prebuild": "expo prebuild --platform android --clean"
   },
-  "private": true
+  "private": true,
+  "expo": {
+    "autolinking": {
+      "exclude": [
+        "react-native-reanimated",
+        "react-native-worklets",
+        "react-native-gesture-handler"
+      ]
+    }
+  }
 }
