@@ -2,11 +2,13 @@ import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import { router, type Href } from 'expo-router';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useProfile, useSession, useSignOut } from '@cms/api';
+import { useDashboard, useProfile } from '@cms/api';
 import { Screen } from '@/components/Screen';
 import type { IconName } from '@/components/ui';
-import { useUploadQueue } from '@/providers/UploadQueueProvider';
+import { confirmLoadSampleData } from '@/features/sample/sampleData';
+import { useLock } from '@/lock/LockProvider';
 import { colors, font, radius, spacing } from '@/theme';
+import { usePortal } from '@/webPortal';
 
 function Item({ icon, label, onPress, danger, detail }: { icon: IconName; label: string; onPress: () => void; danger?: boolean; detail?: string }) {
   return (
@@ -20,51 +22,52 @@ function Item({ icon, label, onPress, danger, detail }: { icon: IconName; label:
 }
 
 export default function MoreScreen() {
-  const { user } = useSession();
   const profile = useProfile();
-  const signOut = useSignOut();
-  const { jobs } = useUploadQueue();
+  const dash = useDashboard();
+  const portal = usePortal();
+  const lock = useLock();
   const go = (href: Href) => () => router.push(href);
+  const empty = dash.data?.counts.total === 0;
+  const version = Constants.expoConfig?.version ?? '1.0.0';
 
-  const logout = () => {
-    const pending = jobs.length;
+  const about = () =>
     Alert.alert(
-      'Log out?',
-      pending > 0 ? `${pending} upload${pending > 1 ? 's are' : ' is'} still queued. They will resume when you sign in again.` : 'You will need to sign in again.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Log out', style: 'destructive', onPress: () => signOut.mutate() },
-      ],
+      'Case Diary',
+      `Version ${version}\n\nPhone-server edition: all cases and documents are stored only on this phone. Use Backup to keep a copy on Google Drive or in a file, and Web portal to work from a laptop on the same Wi-Fi or hotspot.`,
     );
-  };
 
   return (
     <Screen>
       <ScrollView contentContainerStyle={{ padding: spacing.lg }}>
-        <View style={styles.profile}>
+        <Pressable style={styles.profile} onPress={go('/settings')} accessibilityRole="button" accessibilityLabel="Edit profile">
           <View style={styles.avatar}>
             <Ionicons name="person" size={26} color={colors.onPrimary} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.name}>{profile.data?.full_name ?? 'Advocate'}</Text>
-            <Text style={styles.detail}>{profile.data?.email ?? user?.email ?? ''}</Text>
+            <Text style={styles.name}>{profile.data?.full_name || 'Advocate'}</Text>
+            {profile.data?.email ? <Text style={styles.detail}>{profile.data.email}</Text> : null}
             {profile.data?.phone ? <Text style={styles.detail}>{profile.data.phone}</Text> : null}
           </View>
-        </View>
+        </Pressable>
         <View style={styles.group}>
           <Item icon="business-outline" label="Companies" onPress={go('/companies')} />
           <Item icon="bar-chart-outline" label="Reports" onPress={go('/reports')} />
           <Item icon="archive-outline" label="Archived / Closed cases" onPress={go('/archived')} />
-          <Item icon="cloud-upload-outline" label="Uploads" detail={jobs.length ? String(jobs.length) : undefined} onPress={go('/uploads')} />
+        </View>
+        <View style={styles.group}>
+          <Item icon="laptop-outline" label="Web portal" detail={portal.running ? 'On' : undefined} onPress={go('/web-portal')} />
+          <Item icon="cloud-upload-outline" label="Backup & restore" onPress={go('/backup' as Href)} />
         </View>
         <View style={styles.group}>
           <Item icon="settings-outline" label="Settings" onPress={go('/settings')} />
-          <Item icon="key-outline" label="Change password" onPress={go('/change-password')} />
+          <Item icon="keypad-outline" label="Change PIN" onPress={go('/change-pin')} />
+          {empty ? <Item icon="flask-outline" label="Load sample data" onPress={() => confirmLoadSampleData()} /> : null}
+          <Item icon="information-circle-outline" label="About" onPress={about} />
         </View>
         <View style={styles.group}>
-          <Item icon="log-out-outline" label={signOut.isPending ? 'Logging out…' : 'Log out'} danger onPress={logout} />
+          <Item icon="lock-closed-outline" label="Lock now" danger onPress={() => lock.lock()} />
         </View>
-        <Text style={styles.version}>Case Diary v{Constants.expoConfig?.version ?? '1.0.0'}</Text>
+        <Text style={styles.version}>Case Diary v{version} · data stored on this phone</Text>
       </ScrollView>
     </Screen>
   );

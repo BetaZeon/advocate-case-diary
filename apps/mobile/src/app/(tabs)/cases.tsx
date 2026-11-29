@@ -7,10 +7,8 @@ import { Fab } from '@/components/Fab';
 import { Screen } from '@/components/Screen';
 import { SearchBar } from '@/components/SearchBar';
 import { useDebounced } from '@/lib/useDebounced';
-import { useIsOnline } from '@/providers/NetworkProvider';
 
 export default function CasesScreen() {
-  const online = useIsOnline();
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState<CaseFilters>({});
   const [sortKey, setSortKey] = useState('updated');
@@ -41,7 +39,7 @@ export default function CasesScreen() {
         emptyTitle={q || countFilters(filters) ? 'No matching cases' : 'No cases yet'}
         emptyMessage={q || countFilters(filters) ? 'Try a different search or clear the filters.' : 'Tap "New case" to add one.'}
       />
-      <Fab label="New case" onPress={() => router.push('/case/new')} disabled={!online} />
+      <Fab label="New case" onPress={() => router.push('/case/new')} />
       <CaseFilterSheet
         visible={showFilters}
         onClose={() => setShowFilters(false)}

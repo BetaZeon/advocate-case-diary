@@ -11,7 +11,6 @@ import { ActionFormSheet } from '@/features/actions/ActionFormSheet';
 import { CaseDocuments } from '@/features/documents/CaseDocuments';
 import { snapshotOf, statusChips } from '@/lib/caseStatus';
 import { errorMessage } from '@/lib/errors';
-import { useIsOnline } from '@/providers/NetworkProvider';
 import { colors, font, spacing } from '@/theme';
 
 type Tab = 'overview' | 'tracking' | 'documents' | 'activity';
@@ -144,7 +143,6 @@ function Activity({ caseId }: { caseId: string }) {
 
 export default function CaseDetailScreen() {
   const { id, tab: initialTab } = useLocalSearchParams<{ id: string; tab?: string }>();
-  const online = useIsOnline();
   const q = useCase(id);
   const [tab, setTab] = useState<Tab>(initialTab === 'documents' ? 'documents' : 'overview');
   const [action, setAction] = useState<CaseAction | null>(null);
@@ -173,7 +171,7 @@ export default function CaseDetailScreen() {
         options={{
           title: c.case_code,
           headerRight: () => (
-            <IconButton icon="create-outline" label="Edit case" color={colors.onPrimary} disabled={!online} onPress={() => router.push({ pathname: '/case/[id]/edit', params: { id: c.id } })} />
+            <IconButton icon="create-outline" label="Edit case" color={colors.onPrimary} onPress={() => router.push({ pathname: '/case/[id]/edit', params: { id: c.id } })} />
           ),
         }}
       />
@@ -199,10 +197,10 @@ export default function CaseDetailScreen() {
           {actions.length > 0 ? (
             <View style={styles.actions}>
               {primary.map((a) => (
-                <Button key={a} title={ACTION_LABELS[a]} icon="checkmark-circle-outline" onPress={() => setAction(a)} disabled={!online} compact style={{ flexGrow: 1 }} />
+                <Button key={a} title={ACTION_LABELS[a]} icon="checkmark-circle-outline" onPress={() => setAction(a)} compact style={{ flexGrow: 1 }} />
               ))}
               {secondary.map((a) => (
-                <Button key={a} title={ACTION_LABELS[a]} variant="secondary" onPress={() => setAction(a)} disabled={!online} compact style={{ flexGrow: 1 }} />
+                <Button key={a} title={ACTION_LABELS[a]} variant="secondary" onPress={() => setAction(a)} compact style={{ flexGrow: 1 }} />
               ))}
             </View>
           ) : null}

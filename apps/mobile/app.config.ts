@@ -1,13 +1,9 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 /**
- * Expo app config. Supabase URL / anon key come from EXPO_PUBLIC_* env vars
- * (apps/mobile/.env locally, EAS environment variables for cloud builds) and are inlined
- * into the JS bundle at build time — read them via src/lib/env.ts.
+ * Expo app config — phone-server edition. No backend URL: the phone itself is the backend (SQLite via @cms/engine)
+ * and serves the web portal on the LAN/hotspot (modules/local-server).
  */
-const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
-// Local/LAN development backends are plain http — Android blocks cleartext traffic by default.
-const allowCleartext = supabaseUrl.startsWith('http://');
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -27,7 +23,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       backgroundImage: './assets/images/android-icon-background.png',
       monochromeImage: './assets/images/android-icon-monochrome.png',
     },
-    permissions: ['android.permission.CAMERA'],
+    permissions: ['android.permission.CAMERA', 'android.permission.USE_BIOMETRIC', 'android.permission.POST_NOTIFICATIONS'],
     blockedPermissions: [
       'android.permission.RECORD_AUDIO',
       'android.permission.READ_EXTERNAL_STORAGE',
@@ -47,14 +43,35 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       { backgroundColor: '#1E3A5F', image: './assets/images/splash-icon.png', imageWidth: 160 },
     ],
     'expo-sharing',
+    'expo-sqlite',
+    'expo-secure-store',
+    ['expo-local-authentication', { faceIDPermission: false }],
+    ['expo-notifications', { color: '#1E3A5F' }],
+    'expo-background-task',
     '@react-native-community/datetimepicker',
     ['expo-image-picker', { cameraPermission: 'Allow Case Diary to take photos of case documents.', microphonePermission: false }],
     'react-native-document-scanner-plugin',
-    ['expo-build-properties', { android: { usesCleartextTraffic: allowCleartext } }],
+    // Dev builds load JS from Metro over http; release builds only *serve* http (the server side is unaffected).
+    [
+      'expo-build-properties',
+      {
+        android: {
+          usesCleartextTraffic: process.env.APP_VARIANT === 'development',
+          // R8 (release minify) strips the no-arg constructor of WorkManager's Room database, which
+          // expo-background-task pulls in → crash at app start (NoSuchMethodException WorkDatabase_Impl.<init>).
+          extraProguardRules: '-keep class * extends androidx.room.RoomDatabase { <init>(); }',
+        },
+      },
+    ],
     'expo-dev-client',
+    // Backup: Google Sign-In for the Drive backup (src/backup). Android needs no options; the OAuth clients are
+    // configured in Google Cloud (README → "Google Drive backup setup") and the Web client id comes from
+    // EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID. The background task plugin ('expo-background-task') is listed above.
+    '@react-native-google-signin/google-signin',
   ],
   extra: {
-    supabaseUrl,
+    // Backup: Google OAuth *Web* client id (empty → "Google Drive backup is not set up in this build").
+    googleWebClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '',
     eas: process.env.EAS_PROJECT_ID ? { projectId: process.env.EAS_PROJECT_ID } : undefined,
   },
 });

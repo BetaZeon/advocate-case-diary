@@ -7,7 +7,6 @@ import { companyInputSchema, type Company, type CompanyInput } from '@cms/shared
 import { TextField } from '@/components/fields';
 import { Button, Card, InlineError } from '@/components/ui';
 import { errorMessage, fieldErrorMap } from '@/lib/errors';
-import { useIsOnline } from '@/providers/NetworkProvider';
 import { spacing } from '@/theme';
 
 type Values = { name: string; contact_person: string; contact_number: string; email: string; address: string; office_address: string; remarks: string };
@@ -27,7 +26,6 @@ const resolver: Resolver<Values> = async (values) => {
 };
 
 export function CompanyForm({ company }: { company?: Company }) {
-  const online = useIsOnline();
   const create = useCreateCompany();
   const update = useUpdateCompany();
   const defaults: Values = Object.fromEntries(KEYS.map((k) => [k, (company?.[k] as string | null | undefined) ?? ''])) as Values;
@@ -73,9 +71,8 @@ export function CompanyForm({ company }: { company?: Company }) {
           {field('office_address', 'Office address', { multiline: true })}
           {field('remarks', 'Remarks', { multiline: true })}
         </Card>
-        {!online ? <InlineError message="You're offline — saving needs a connection." /> : null}
         <InlineError message={err ? errorMessage(err) : null} />
-        <Button title={company ? 'Save changes' : 'Add company'} icon="checkmark" onPress={submit} loading={create.isPending || update.isPending} disabled={!online} />
+        <Button title={company ? 'Save changes' : 'Add company'} icon="checkmark" onPress={submit} loading={create.isPending || update.isPending} />
       </ScrollView>
     </KeyboardAvoidingView>
   );

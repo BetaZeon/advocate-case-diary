@@ -1,29 +1,27 @@
-# Case Diary — Android app (`apps/mobile`)
+# Case Diary — Android app (`apps/mobile`), phone-server edition
 
-Expo SDK 58 / React Native app for the Advocate Case Management System. All data access goes through
-`@cms/api`; shared rules and labels come from `@cms/shared`.
+Expo SDK 58 / React Native app for the Advocate Case Management System. **The phone is the backend**: all data
+lives on the phone (SQLite `cms.db` via `@cms/engine`, documents under the app's `documents/` folder) and the app
+works fully offline. On demand the phone serves the web portal to a laptop on the same Wi-Fi or on the phone's
+hotspot (`modules/local-server`). See `docs/PHONE_SERVER.md`.
+
+All UI data access goes through `@cms/api` (`createLocalClient(engine)`); shared rules and labels come from `@cms/shared`.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/engine/` | engine singleton on expo-sqlite + expo-file-system (`getEngine`, `closeEngine`, `reopenEngine`, …) — see its README |
+| `src/lock/` | PIN app lock (first-run setup, unlock, fingerprint, attempt delays, re-lock) |
+| `src/webPortal/` | web-portal service: native server ↔ `createHttpHandler` bridge, pairing |
+| `src/jobs/` | daily jobs (overdue notifications, trash purge) on start/foreground + background task |
+| `src/backup/` | Google Drive / file backup and restore |
+| `modules/local-server/` | Kotlin NanoHTTPD server + foreground service (Expo module) |
+| `scripts/bundle-web.mjs` | copies the web portal export into the module's APK assets |
 
 ## Configuration
 
-`apps/mobile/.env` (gitignored, copy from `.env.example`):
-
-```
-EXPO_PUBLIC_SUPABASE_URL=http://10.0.2.2:54321      # Android emulator → the Mac's localhost
-EXPO_PUBLIC_SUPABASE_ANON_KEY=<anon key from `supabase status`>
-```
-
-`EXPO_PUBLIC_*` values are **baked into the JavaScript bundle at build time**. The URL must be reachable
-from the device that runs the build:
-
-| Target                  | `EXPO_PUBLIC_SUPABASE_URL`                                            |
-| ----------------------- | --------------------------------------------------------------------- |
-| Android emulator        | `http://10.0.2.2:54321`                                               |
-| Physical phone (Wi-Fi)  | `http://<Mac LAN IP>:54321` — `ipconfig getifaddr en0`; same network  |
-| Production              | `https://<project-ref>.supabase.co`                                   |
-
-An environment variable set in the shell overrides `.env` (e.g. `EXPO_PUBLIC_SUPABASE_URL=… ./gradlew …`).
-Plain `http://` URLs automatically enable Android cleartext traffic (see `app.config.ts`); an `https://`
-URL keeps it disabled. Re-run `prebuild` after switching between http and https.
+None. There is no backend URL or key: `.env` is no longer used.
 
 ## Development
 
@@ -45,10 +43,8 @@ The native `android/` folder is generated (Continuous Native Generation) and git
 ```bash
 cd apps/mobile
 
-# 1. Pick the backend the APK will talk to (baked in at build time)
-export EXPO_PUBLIC_SUPABASE_URL=http://10.0.2.2:54321          # emulator
-# export EXPO_PUBLIC_SUPABASE_URL=http://$(ipconfig getifaddr en0):54321   # physical phone on the same Wi-Fi
-# (EXPO_PUBLIC_SUPABASE_ANON_KEY comes from .env unless exported too)
+# 1. Bundle the web portal into the APK assets (next build → apps/web/out → modules/local-server/.../assets/web)
+pnpm bundle:web            # or: pnpm bundle:web --skip-build (reuse an existing apps/web/out)
 
 # 2. Generate the native project
 npx expo prebuild --platform android --clean
@@ -69,8 +65,20 @@ rm -rf android
 
 Uninstall: `adb -s <serial> uninstall com.advocate.casediary`.
 
-Changing only the URL? After step 2 you can re-run step 3 with a different `EXPO_PUBLIC_SUPABASE_URL`
-(the bundle is rebuilt by Gradle); re-run prebuild if you switch between `http` and `https`.
+Changed only JS or the web portal? After step 2 you can re-run step 1 and step 3 without a new prebuild.
+`bundle:web` replaces the placeholder page in `modules/local-server/android/src/main/assets/web/`.
+
+### Try the web portal from the Mac (emulator)
+
+Start the portal in the app (More → Web portal), then:
+
+```bash
+adb -s emulator-5554 forward tcp:18080 tcp:8080
+curl http://localhost:18080/api/health
+curl -X POST http://localhost:18080/api/pair -H 'content-type: application/json' -d '{"code":"<code on screen>"}'
+curl -X POST http://localhost:18080/api/call/get_dashboard -H "authorization: Bearer <token>" -H 'content-type: application/json' -d '{}'
+open http://localhost:18080/pair/
+```
 
 ### Signing with a real (production) keystore
 
@@ -113,13 +121,89 @@ Verify the signature: `$ANDROID_HOME/build-tools/<ver>/apksigner verify --print-
 
 ## Behaviour notes
 
-- **Password reset**: "Forgot password" sends the email with `redirectTo: cmsmobile://reset-password`
-  (allowed by `additional_redirect_urls` in `supabase/config.toml`; production needs the same entry in the
-  hosted project's Auth → URL configuration). Opening the link on the phone lands on the in-app
-  "Set new password" screen (implicit `#access_token…` → `setSession`, or PKCE `?code=` →
-  `exchangeCodeForSession`).
-- **Inactivity timeout** (BRD §17.2): 30 minutes without interaction (time in the background counts) signs
-  the user out, with a 1-minute "Stay signed in" warning; deferred while an upload is running.
-  Configured by `SESSION_IDLE_TIMEOUT_MS` in `src/session/inactivity.ts`.
-- **Upload queue**: scans/files are copied into app storage and uploaded in the background with retries;
-  they survive restarts and resume when the connection returns (`src/uploadQueue/`).
+- **First run**: the advocate enters their name and a 4–6 digit PIN (twice). The More tab offers "Load sample data"
+  (and the dashboard a hint) while the database has no cases.
+- **App lock**: locked on every cold start and after 30 minutes without interaction (time in the background counts;
+  `LOCK_IDLE_TIMEOUT_MS` in `src/lock/pin.ts`, timer in `src/session/inactivity.ts`). PIN stored as
+  sha256(salt + PIN) in expo-secure-store. After 5 wrong PINs each attempt waits 30 s, then 60 s, 120 s… (max 15
+  min), persisted across restarts. Optional fingerprint unlock (Settings). Change PIN in Settings / More. There is no
+  PIN recovery — keep a backup.
+- **Web portal while locked**: the server keeps running when the app locks. The laptop user is the advocate, and the
+  browser has its own pairing code plus a 30-minute idle token expiry. The lock screen and the Web portal screen say
+  so. Stop it from the Web portal screen or the notification's Stop action.
+- **Documents**: scans (ML Kit → pdf-lib A4 PDF in the cache) and camera photos are *moved* into document storage;
+  picked files are copied from the picker's cache copy. Open/share works on a cache copy with the original name.
+- **Live refresh**: `useLiveUpdates` in the root layout invalidates queries after every engine write, including
+  writes from the web portal.
+- **Daily jobs**: `engine.runDailyJobs` (overdue notifications, trash purge; idempotent per IST day) runs on start and
+  on foreground (at most hourly) and from an expo-background-task about twice a day. New overdue items post a local
+  notification.
+- **Data**: uninstalling the app deletes all cases and documents. Use Backup (Google Drive or a backup file).
+
+## Backup and restore (`src/backup/`)
+
+The Backup screen is `/backup`. Formats and the Drive layout are described in `src/backup/FORMAT.md`.
+
+- **Backup file**: one `.cdbackup` file (a stored ZIP holding the manifest, a `cms.db` snapshot and `documents/…`).
+  Send it through the share sheet (Drive, WhatsApp, Gmail, Bluetooth) or use "Save to folder…" (Downloads, SD card,
+  USB drive). "Restore from backup file" opens a picked file. This works in every build, without Google.
+- **Google Drive**: runs daily on its own once a Google account is connected:
+  - on app start and on return to the foreground, when the last success is more than 24 h old;
+  - from an expo-background-task, best effort. With "Only on Wi-Fi" (the default), automatic runs skip mobile data.
+
+  Each run uploads the DB snapshot, plus only the documents that are new since the last run. The last 7 snapshots
+  are kept. "Restore from Google Drive" lets the advocate pick a snapshot.
+- **Restore** replaces everything on the phone:
+  - It checks the backup first (CRC-32, SHA-256, sizes).
+  - It keeps a safety copy of the previous data for 7 days in `backup-state/pre-restore/`.
+  - It rolls back automatically if the restored database does not open.
+- **Status and warnings**: `useBackupStatus()` from `@/backup` returns `{ status, warning, running }`. `warning` is
+  one message such as "Last backup 5 days ago", or null. Use it for the dashboard and settings banners.
+- **Root layout integration**: add `import { BackupScheduler } from '@/backup'` (the import also defines the
+  background task), render `<BackupScheduler />` once, and register `<Stack.Screen name="backup" options={{ title: 'Backup' }} />`.
+
+### Google Drive backup setup
+
+Without a Web client id the Drive section shows "Google Drive backup is not set up in this build". The backup file
+still works. To enable Drive backup:
+
+1. **Google Cloud project.** Go to <https://console.cloud.google.com/>, create a project (for example "Case Diary"),
+   and enable the **Google Drive API** under *APIs & Services → Library*.
+2. **OAuth consent screen** (*Google Auth Platform → Branding / Audience / Data access*):
+   - User type **External**. Enter the app name, a support email and a developer contact.
+   - Under *Data access*, add exactly one scope: `https://www.googleapis.com/auth/drive.file`. Google lists it as
+     *non-sensitive* and *recommended*. The app adds nothing else: the default `openid`/`email`/`profile` sign-in
+     scopes are non-sensitive too. With `drive.file` the app can only see files it created, which here is the
+     "Case Diary Backup" folder.
+   - Under *Audience*, choose **Publish app** to set the status to **In production**. Do not stay in *Testing*:
+     there, Google limits sign-in to the listed test users, and an authorization that includes any scope beyond the
+     basic identity ones (such as `drive.file`) **expires seven days after consent**. Daily backups would then stop
+     every week until the advocate signs in again.
+   - **Verification.** Google's OAuth help says an app that uses only non-sensitive scopes does not have to complete
+     app verification, and it does not get the "unverified app" screen or the 100-user cap. Those apply to
+     sensitive and restricted scopes. To show the app name and logo on the consent screen, Google asks for the lighter
+     *brand verification*: a homepage, a privacy policy link and verified authorized domains. A private
+     single-advocate build can skip it. Check the current status in the console, because Google's rules change.
+3. **Android OAuth client** (*Clients → Create client → Android*):
+   - Package name `com.advocate.casediary`.
+   - The SHA-1 of the key that signs the APK you install:
+     - Local builds (`prebuild` signs release with the debug keystore):
+       `keytool -list -v -keystore android/app/debug.keystore -alias androiddebugkey -storepass android -keypass android`
+     - Your own release keystore: `keytool -list -v -keystore ~/keys/case-diary-release.keystore -alias case-diary`
+     - EAS Build: `eas credentials`, then Android, then the profile, to see the keystore's SHA-1.
+     - Google Play (Play App Signing): use the **app signing key** SHA-1 from Play Console → *Test and release → App
+       integrity*. Also add the upload key if you test builds signed with it.
+   - Create one Android client per SHA-1 you use (debug, release, Play). A wrong or missing SHA-1 shows up as
+     `DEVELOPER_ERROR` when you tap "Connect Google account".
+4. **Web OAuth client** (*Clients → Create client → Web application*, no redirect URIs needed). Copy its client id
+   (`…apps.googleusercontent.com`). The Android sign-in SDK needs it as `webClientId`; the app never uses a client
+   secret.
+5. **Build with the id:**
+   ```bash
+   export EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=1234567890-abc….apps.googleusercontent.com
+   npx expo prebuild --platform android --clean && (cd android && ./gradlew assembleRelease)
+   ```
+   For EAS, set `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` as an EAS environment variable. The value is not secret.
+6. **On the phone:** Backup, then Connect Google account. Pick the account and allow "See, edit, create and delete only
+   the specific Google Drive files you use with this app". Then tap Back up now. A "Case Diary Backup" folder
+   appears in My Drive.

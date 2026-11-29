@@ -4,10 +4,13 @@ import { memo, useCallback, useRef } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { useDashboard, useProfile } from '@cms/api';
 import { QUEUE_LABELS, formatDate, formatDateTime, type CaseListItem, type QueueKey } from '@cms/shared';
+import { BackupWarningCard } from '@/components/BackupWarningCard';
 import { Screen } from '@/components/Screen';
 import { Button, Card, Chip, EmptyState, ErrorState, LoadingView, SectionTitle, type IconName } from '@/components/ui';
 import { daysLabel } from '@/lib/caseStatus';
+import { confirmLoadSampleData } from '@/features/sample/sampleData';
 import { errorMessage } from '@/lib/errors';
+import { usePortal } from '@/webPortal';
 import { colors, font, radius, spacing } from '@/theme';
 
 type CountKey = 'active' | 'my_allocated' | 'vakalatnama_pending' | 'jawabdawa_to_send' | 'jawabdawa_pending' | 'registration_pending' | 'archived' | 'overdue';
@@ -66,6 +69,7 @@ function CaseLine({ c, right }: { c: Pick<CaseListItem, 'id' | 'case_code' | 'ca
 export default function DashboardScreen() {
   const dash = useDashboard();
   const profile = useProfile();
+  const portal = usePortal();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const overdueY = useRef(0);
   const onRefresh = useCallback(() => {
@@ -108,6 +112,31 @@ export default function DashboardScreen() {
             <Ionicons name="chevron-forward" size={18} color={colors.textFaint} />
           </Card>
         ) : null}
+
+        <BackupWarningCard />
+
+        {d.counts.total === 0 ? (
+          <Card onPress={() => confirmLoadSampleData()} style={styles.notice}>
+            <Ionicons name="flask-outline" size={20} color={colors.info} />
+            <Text style={[styles.noticeText, { color: colors.info }]}>New here? Load sample data to try the app.</Text>
+            <Ionicons name="chevron-forward" size={18} color={colors.textFaint} />
+          </Card>
+        ) : null}
+
+        <Card onPress={() => router.push('/web-portal')} style={[styles.notice, portal.running ? styles.portalOn : styles.portalOff]}>
+          <Ionicons name={portal.running ? 'wifi' : 'laptop-outline'} size={22} color={portal.running ? colors.success : colors.primary} />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.noticeText, { color: portal.running ? colors.success : colors.primary }]}>
+              {portal.running ? 'Web portal is running' : 'Open on a laptop'}
+            </Text>
+            <Text style={styles.lineMeta}>
+              {portal.running && portal.addresses[0] && portal.port
+                ? `http://${portal.addresses[0].ip}:${portal.port}`
+                : 'Serve the web portal from this phone over Wi-Fi or hotspot'}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.textFaint} />
+        </Card>
 
         <View onLayout={(e) => (overdueY.current = e.nativeEvent.layout.y)}>
           <SectionTitle title={`Overdue (${d.overdue.length})`} />
@@ -217,6 +246,8 @@ const styles = StyleSheet.create({
   countLabel: { fontSize: font.sm, color: colors.textMuted, fontWeight: '600' },
   notice: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.md, backgroundColor: colors.warningBg, borderColor: colors.warning },
   noticeText: { flex: 1, color: colors.warning, fontWeight: '600' },
+  portalOn: { backgroundColor: colors.successBg, borderColor: colors.success },
+  portalOff: { backgroundColor: colors.primaryLight, borderColor: colors.border },
   listCard: { padding: 0, overflow: 'hidden' },
   line: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, minHeight: 56, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   lineCode: { fontSize: font.xs, fontWeight: '700', color: colors.primary },

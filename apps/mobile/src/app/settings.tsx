@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
-import { useProfile, useSetProfilePhone, useSettings, useUpdateSettings } from '@cms/api';
-import { DEFAULT_REMINDER_THRESHOLDS, profilePhoneSchema, settingsSchema, type AppSettings } from '@cms/shared';
-import { TextField } from '@/components/fields';
+import { router } from 'expo-router';
+import { useProfile, useSettings, useUpdateProfile, useUpdateSettings } from '@cms/api';
+import { DEFAULT_REMINDER_THRESHOLDS, settingsSchema, type AppSettings, type Profile } from '@cms/shared';
+import { BackupWarningCard } from '@/components/BackupWarningCard';
+import { SwitchRow, TextField } from '@/components/fields';
 import { Screen } from '@/components/Screen';
 import { Button, Card, ErrorState, InlineError, LoadingView, SectionTitle } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
-import { useIsOnline } from '@/providers/NetworkProvider';
+import { useLock } from '@/lock/LockProvider';
 import { colors, font, spacing } from '@/theme';
 
 type Key = 'vakalatnama_days' | 'jawabdawa_sent_days' | 'registration_days';
@@ -23,70 +25,67 @@ export default function SettingsScreen() {
   return <SettingsForm key={settings.data.owner_id} initial={settings.data} />;
 }
 
-/** Mobile number used for phone + password sign-in (rpc set_profile_phone; normalised to +91… by the DB). */
-function PhoneSection() {
+/** Advocate profile (shown on the dashboard, reports and the web portal). */
+function ProfileSection() {
   const profile = useProfile();
   if (profile.isPending) return <LoadingView />;
   if (profile.isError) return <InlineError message={errorMessage(profile.error)} />;
-  return <PhoneForm initial={profile.data?.phone ?? ''} />;
+  return <ProfileForm key={`${profile.data.full_name}|${profile.data.email}|${profile.data.phone}`} initial={profile.data} />;
 }
 
-function PhoneForm({ initial }: { initial: string }) {
-  const online = useIsOnline();
-  const setPhone = useSetProfilePhone();
-  const [phone, setPhoneValue] = useState(initial);
-  const [error, setError] = useState<string | undefined>();
-  const [saved, setSaved] = useState<string | null>(null);
-
-  const save = () => {
-    setSaved(null);
-    const r = profilePhoneSchema.safeParse({ phone });
-    if (!r.success) return setError(r.error.issues[0]?.message ?? 'Enter a valid mobile number');
-    setError(undefined);
-    setPhone.mutate(r.data.phone || null, {
-      onSuccess: (stored) => {
-        setPhoneValue(stored ?? '');
-        setSaved(stored ? `Saved as ${stored}. You can now sign in with this number.` : 'Mobile number removed.');
-      },
-    });
+function ProfileForm({ initial }: { initial: Profile }) {
+  const update = useUpdateProfile();
+  const [v, setV] = useState({ full_name: initial.full_name ?? '', email: initial.email ?? '', phone: initial.phone ?? '' });
+  const [saved, setSaved] = useState(false);
+  const dirty = v.full_name !== (initial.full_name ?? '') || v.email !== (initial.email ?? '') || v.phone !== (initial.phone ?? '');
+  const set = (k: keyof typeof v) => (t: string) => {
+    setSaved(false);
+    setV((x) => ({ ...x, [k]: t }));
   };
-
+  const save = () => {
+    setSaved(false);
+    update.mutate(
+      { full_name: v.full_name.trim() || null, email: v.email.trim() || null, phone: v.phone.trim() || null },
+      { onSuccess: () => setSaved(true) },
+    );
+  };
   return (
     <>
-      <SectionTitle title="Mobile number (sign-in)" />
+      <SectionTitle title="Profile" />
       <Card>
-        <TextField
-          label="Mobile number"
-          value={phone}
-          onChangeText={(t) => {
-            setPhoneValue(t);
-            setSaved(null);
-          }}
-          keyboardType="phone-pad"
-          autoComplete="tel"
-          placeholder="e.g. 98765 43210"
-          maxLength={25}
-          error={error}
-          hint="10-digit numbers are saved as +91. Leave empty to remove phone sign-in."
+        <TextField label="Name" value={v.full_name} onChangeText={set('full_name')} autoCapitalize="words" maxLength={120} />
+        <TextField label="Email" value={v.email} onChangeText={set('email')} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} maxLength={200} />
+        <TextField label="Mobile number" value={v.phone} onChangeText={set('phone')} keyboardType="phone-pad" maxLength={25} hint="10-digit numbers are saved as +91." />
+        <InlineError message={update.error ? errorMessage(update.error) : null} />
+        {saved ? <Text style={styles.saved}>Profile saved.</Text> : null}
+        <Button title="Save profile" icon="person-outline" variant="secondary" onPress={save} loading={update.isPending} disabled={!dirty} style={{ marginTop: spacing.sm }} />
+      </Card>
+    </>
+  );
+}
+
+/** PIN and fingerprint. */
+function SecuritySection() {
+  const lock = useLock();
+  return (
+    <>
+      <SectionTitle title="Security" />
+      <Card>
+        <SwitchRow
+          label="Unlock with fingerprint"
+          description={lock.biometricAvailable ? 'Your PIN still works, and is needed after 5 wrong attempts.' : 'No fingerprint is enrolled on this phone.'}
+          value={lock.biometricEnabled}
+          onChange={(on) => void lock.setBiometricEnabled(on)}
+          disabled={!lock.biometricAvailable}
         />
-        <InlineError message={setPhone.error ? errorMessage(setPhone.error) : null} />
-        {saved ? <Text style={styles.saved}>{saved}</Text> : null}
-        <Button
-          title="Save mobile number"
-          icon="call-outline"
-          variant="secondary"
-          onPress={save}
-          loading={setPhone.isPending}
-          disabled={!online || phone.trim() === initial.trim()}
-          style={{ marginTop: spacing.sm }}
-        />
+        <Button title="Change PIN" icon="keypad-outline" variant="secondary" onPress={() => router.push('/change-pin')} style={{ marginTop: spacing.sm }} />
+        <Text style={styles.note}>The app locks when it starts and after 30 minutes without use.</Text>
       </Card>
     </>
   );
 }
 
 function SettingsForm({ initial }: { initial: AppSettings }) {
-  const online = useIsOnline();
   const update = useUpdateSettings();
   const [values, setValues] = useState<Record<Key, string>>(() => ({
     vakalatnama_days: String(initial.vakalatnama_days),
@@ -111,7 +110,9 @@ function SettingsForm({ initial }: { initial: AppSettings }) {
   return (
     <Screen>
       <ScrollView contentContainerStyle={{ padding: spacing.lg }} keyboardShouldPersistTaps="handled">
-        <PhoneSection />
+        <BackupWarningCard />
+        <ProfileSection />
+        <SecuritySection />
         <SectionTitle title="Reminder thresholds" />
         <Card>
           {FIELDS.map((f) => (
@@ -130,7 +131,7 @@ function SettingsForm({ initial }: { initial: AppSettings }) {
         <Text style={styles.note}>Overdue items appear on the dashboard and the daily overdue notifications use these values.</Text>
         <InlineError message={update.error ? errorMessage(update.error) : null} />
         {saved ? <Text style={styles.saved}>Settings saved.</Text> : null}
-        <Button title="Save" icon="checkmark" onPress={save} loading={update.isPending} disabled={!online} style={{ marginTop: spacing.md }} />
+        <Button title="Save" icon="checkmark" onPress={save} loading={update.isPending} style={{ marginTop: spacing.md }} />
       </ScrollView>
     </Screen>
   );

@@ -1,0 +1,38 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Serving the web portal on the LAN / hotspot. -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+  <!-- Keep the CPU and Wi-Fi radio awake while the server runs (released on stop). -->
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <!-- Foreground service with the ongoing "Web portal running" notification. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+  <application>
+    <!--
+      Foreground service type: specialUse.
+      Why not the others (Android 14+ requires a type, and Play reviews the choice):
+        - dataSync: meant for finite uploads/downloads/backups; Android 15 caps it at 6 h per 24 h and calls
+          onTimeout(), which would kill a portal that stays open all day in court/office.
+        - connectedDevice: meant for talking to external hardware (Bluetooth/USB/NFC accessories, wearables);
+          a laptop browser that connects to us as an HTTP client is not an accessory, and the type needs
+          CHANGE_NETWORK_STATE / CHANGE_WIFI_STATE style prerequisites we don't otherwise need.
+        - mediaPlayback/location/etc. obviously don't apply.
+      specialUse is Google's documented catch-all for legitimate user-initiated work that no other type covers.
+      It has no time limit; the subtype below is the justification text, and the same text must be entered in
+      the Play Console "Foreground service permissions" declaration (with a short video) for a Play release.
+      The service is only started by an explicit user action (Start in the app), always shows an ongoing
+      notification with a Stop action, and stops when the user taps Stop.
+    -->
+    <service
+        android:name="expo.modules.localserver.LocalServerService"
+        android:exported="false"
+        android:foregroundServiceType="specialUse">
+      <property
+          android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+          android:value="Local web server: while the user keeps it switched on, the phone serves the app's case diary web portal over the phone's own Wi-Fi hotspot / local Wi-Fi to the user's laptop browser. All data stays on the phone; no internet server is involved. Started only from an explicit user action, stopped from the notification." />
+    </service>
+  </application>
+</manifest>

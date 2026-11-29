@@ -16,12 +16,9 @@ import { BottomSheet } from '@/components/BottomSheet';
 import { SelectField, TextField } from '@/components/fields';
 import { Button, Card, Chip, ErrorState, IconButton, InlineError, LoadingView, type IconName } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
-import { downloadToCache, shareFile } from '@/lib/files';
-import { useIsOnline } from '@/providers/NetworkProvider';
-import { useCaseUploads, useUploadQueue } from '@/providers/UploadQueueProvider';
-import type { UploadJob } from '@/uploadQueue/types';
+import { documentFile, shareFile } from '@/lib/files';
 import { colors, font, radius, spacing } from '@/theme';
-import { EnqueueSheet } from './EnqueueSheet';
+import { UploadSheet } from './UploadSheet';
 import { pickDocuments, pickFromGallery, takePhoto, type PickResult, type PickedFile } from './pickers';
 
 export function docIcon(mime: string): IconName {
@@ -31,49 +28,6 @@ export function docIcon(mime: string): IconName {
   if (mime.includes('word')) return 'document';
   return 'document-attach';
 }
-
-const PendingRow = memo(function PendingRow({ job }: { job: UploadJob }) {
-  const { retry, remove } = useUploadQueue();
-  const failed = job.status === 'failed';
-  return (
-    <View style={styles.docRow}>
-      <Ionicons name={failed ? 'alert-circle' : 'cloud-upload-outline'} size={24} color={failed ? colors.danger : colors.info} />
-      <View style={{ flex: 1 }}>
-        <Text style={styles.docName} numberOfLines={1}>
-          {job.fileName}
-        </Text>
-        <Text style={[styles.docMeta, failed && { color: colors.danger }]} numberOfLines={2}>
-          {job.status === 'uploading'
-            ? `Uploading… ${Math.round(job.progress * 100)}%`
-            : failed
-              ? `Failed: ${job.error ?? 'unknown error'}`
-              : job.error
-                ? `Waiting to retry (attempt ${job.attempts + 1}) · ${job.error}`
-                : 'Queued'}
-        </Text>
-        {job.status === 'uploading' ? (
-          <View style={styles.track}>
-            <View style={[styles.fill, { width: `${Math.round(job.progress * 100)}%` }]} />
-          </View>
-        ) : null}
-      </View>
-      {failed ? <IconButton icon="refresh" label="Retry upload" onPress={() => void retry(job.id)} /> : null}
-      {job.status !== 'uploading' ? (
-        <IconButton
-          icon="trash-outline"
-          label="Remove from queue"
-          color={colors.danger}
-          onPress={() =>
-            Alert.alert('Remove upload?', `${job.fileName} will not be uploaded.`, [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Remove', style: 'destructive', onPress: () => void remove(job.id) },
-            ])
-          }
-        />
-      ) : null}
-    </View>
-  );
-});
 
 const DocRow = memo(function DocRow({ doc, onPress, onMenu }: { doc: CaseDocumentWithCategory; onPress: (d: CaseDocumentWithCategory) => void; onMenu: (d: CaseDocumentWithCategory) => void }) {
   return (
@@ -96,11 +50,9 @@ const DocRow = memo(function DocRow({ doc, onPress, onMenu }: { doc: CaseDocumen
 
 export function CaseDocuments({ caseId, caseLabel, readOnly }: { caseId: string; caseLabel: string; readOnly?: boolean }) {
   const client = useCmsClient();
-  const online = useIsOnline();
   const [trash, setTrash] = useState(false);
   const docs = useDocuments(caseId, trash ? { onlyDeleted: true } : {});
   const categories = useCategories();
-  const pending = useCaseUploads(caseId);
   const update = useUpdateDocument();
   const del = useDeleteDocument();
   const restore = useRestoreDocument();
@@ -141,13 +93,13 @@ export function CaseDocuments({ caseId, caseLabel, readOnly }: { caseId: string;
   const openDoc = (d: CaseDocumentWithCategory) =>
     router.push({
       pathname: '/document/[id]',
-      params: { id: d.id, caseId, storagePath: d.storage_path, fileName: d.file_name, mimeType: d.mime_type, size: String(d.size_bytes), category: d.category?.name ?? '' },
+      params: { id: d.id, caseId, fileName: d.file_name, mimeType: d.mime_type, size: String(d.size_bytes), category: d.category?.name ?? '' },
     });
 
   const share = async (d: CaseDocumentWithCategory) => {
     setBusyDoc(d.id);
     try {
-      const f = await downloadToCache(client, { id: d.id, storagePath: d.storage_path, fileName: d.file_name });
+      const f = await documentFile(client, { id: d.id, fileName: d.file_name });
       await shareFile(f, d.mime_type, d.file_name);
     } catch (e) {
       Alert.alert('Could not share', errorMessage(e));
@@ -209,14 +161,6 @@ export function CaseDocuments({ caseId, caseLabel, readOnly }: { caseId: string;
         </View>
       ) : null}
 
-      {pending.length > 0 && !trash ? (
-        <Card style={styles.group}>
-          <Text style={styles.groupTitle}>Uploads ({pending.length})</Text>
-          {pending.map((j) => (
-            <PendingRow key={j.id} job={j} />
-          ))}
-        </Card>
-      ) : null}
 
       {docs.isPending ? (
         <LoadingView />
@@ -246,7 +190,7 @@ export function CaseDocuments({ caseId, caseLabel, readOnly }: { caseId: string;
         <Text style={styles.trashText}>{trash ? 'Back to documents' : 'Show trash'}</Text>
       </Pressable>
 
-      <EnqueueSheet files={picked} caseId={caseId} caseLabel={caseLabel} onClose={() => setPicked(null)} />
+      <UploadSheet files={picked} caseId={caseId} onClose={() => setPicked(null)} />
 
       <BottomSheet
         visible={!!rename}
@@ -255,7 +199,7 @@ export function CaseDocuments({ caseId, caseLabel, readOnly }: { caseId: string;
         footer={
           <>
             <Button title="Cancel" variant="secondary" onPress={() => setRename(null)} style={{ flex: 1 }} />
-            <Button title="Save" onPress={saveRename} loading={update.isPending} disabled={!online} style={{ flex: 1.4 }} />
+            <Button title="Save" onPress={saveRename} loading={update.isPending} style={{ flex: 1.4 }} />
           </>
         }
       >
@@ -297,8 +241,6 @@ const styles = StyleSheet.create({
   docIcon: { width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
   docName: { fontSize: font.md, fontWeight: '600', color: colors.text },
   docMeta: { fontSize: font.xs, color: colors.textMuted, marginTop: 2 },
-  track: { height: 4, borderRadius: 2, backgroundColor: colors.border, marginTop: 6, overflow: 'hidden' },
-  fill: { height: 4, backgroundColor: colors.info },
   empty: { color: colors.textMuted, textAlign: 'center', padding: spacing.xl },
   trashLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44 },
   trashText: { color: colors.textMuted, fontWeight: '600' },

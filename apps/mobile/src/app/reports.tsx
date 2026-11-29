@@ -6,9 +6,8 @@ import { DateField, SelectField } from '@/components/fields';
 import { Screen } from '@/components/Screen';
 import { Button, Card, InlineError, LoadingView, SectionTitle } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
-import { shareFile, writeExport } from '@/lib/files';
+import { exportedFile, shareFile } from '@/lib/files';
 import { useCompanyOptions } from '@/lib/useCompanyOptions';
-import { useIsOnline } from '@/providers/NetworkProvider';
 import { colors, font, spacing } from '@/theme';
 
 const PREVIEW_ROWS = 20;
@@ -44,7 +43,6 @@ function Preview({ data }: { data: ReportData }) {
 }
 
 export default function ReportsScreen() {
-  const online = useIsOnline();
   const companies = useCompanyOptions();
   const [report, setReport] = useState<ReportType>('total_cases');
   const [from, setFrom] = useState<string | null>(null);
@@ -62,7 +60,7 @@ export default function ReportsScreen() {
       {
         onSuccess: async (file) => {
           try {
-            const f = await writeExport(file);
+            const f = await exportedFile(file);
             await shareFile(f, file.mimeType, file.fileName);
           } catch (e) {
             Alert.alert('Could not share the report', errorMessage(e));
@@ -106,10 +104,10 @@ export default function ReportsScreen() {
           <Text style={styles.muted}>Date range filters by appointment date.</Text>
         </Card>
         <View style={styles.buttons}>
-          <Button title="Export Excel" icon="grid-outline" onPress={() => doExport('xlsx')} loading={exp.isPending && exp.variables?.format === 'xlsx'} disabled={!online || !!rangeError || exp.isPending} style={{ flex: 1 }} />
-          <Button title="Export PDF" icon="document-text-outline" onPress={() => doExport('pdf')} loading={exp.isPending && exp.variables?.format === 'pdf'} disabled={!online || !!rangeError || exp.isPending} style={{ flex: 1 }} />
+          <Button title="Export Excel" icon="grid-outline" onPress={() => doExport('xlsx')} loading={exp.isPending && exp.variables?.format === 'xlsx'} disabled={!!rangeError || exp.isPending} style={{ flex: 1 }} />
+          <Button title="Export PDF" icon="document-text-outline" onPress={() => doExport('pdf')} loading={exp.isPending && exp.variables?.format === 'pdf'} disabled={!!rangeError || exp.isPending} style={{ flex: 1 }} />
         </View>
-        <Button title={preview ? 'Refresh preview' : 'Preview on screen'} variant="secondary" icon="eye-outline" onPress={() => (preview ? void data.refetch() : setPreview(true))} disabled={!online || !!rangeError} />
+        <Button title={preview ? 'Refresh preview' : 'Preview on screen'} variant="secondary" icon="eye-outline" onPress={() => (preview ? void data.refetch() : setPreview(true))} disabled={!!rangeError} />
         <InlineError message={exp.error ? errorMessage(exp.error) : null} />
         {preview ? data.isPending ? <LoadingView /> : data.isError ? <InlineError message={errorMessage(data.error)} /> : data.data ? <Preview data={data.data} /> : null : null}
       </ScrollView>

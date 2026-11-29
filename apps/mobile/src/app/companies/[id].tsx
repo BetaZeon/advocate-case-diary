@@ -5,12 +5,10 @@ import { Screen } from '@/components/Screen';
 import { Button, Chip, ErrorState, LoadingView } from '@/components/ui';
 import { CompanyForm } from '@/features/companies/CompanyForm';
 import { errorMessage } from '@/lib/errors';
-import { useIsOnline } from '@/providers/NetworkProvider';
 import { colors, font, spacing } from '@/theme';
 
 export default function CompanyScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const online = useIsOnline();
   const company = useCompany(id);
   const count = useCompanyCaseCount(id);
   const setStatus = useSetCompanyStatus();
@@ -38,8 +36,8 @@ export default function CompanyScreen() {
         <Chip label={active ? 'Active' : 'Inactive'} tone={active ? 'success' : 'neutral'} />
         <Text style={styles.meta}>{count.isPending ? '…' : `${cases} case${cases === 1 ? '' : 's'}`}</Text>
         <View style={{ flex: 1 }} />
-        <Button title={active ? 'Deactivate' : 'Activate'} compact variant="secondary" onPress={toggle} loading={setStatus.isPending} disabled={!online} />
-        {cases === 0 && !count.isPending ? <Button title="Delete" compact variant="danger" onPress={remove} loading={del.isPending} disabled={!online} /> : null}
+        <Button title={active ? 'Deactivate' : 'Activate'} compact variant="secondary" onPress={toggle} loading={setStatus.isPending} />
+        {cases === 0 && !count.isPending ? <Button title="Delete" compact variant="danger" onPress={remove} loading={del.isPending} /> : null}
       </View>
       <CompanyForm company={c} />
     </Screen>

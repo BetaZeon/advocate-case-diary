@@ -9,7 +9,7 @@ import DocumentScanner, { ResponseType, ScanDocumentResponseStatus } from 'react
 import { MAX_UPLOAD_BYTES, formatBytes } from '@cms/shared';
 import { Screen } from '@/components/Screen';
 import { Button, Card, EmptyState, InlineError } from '@/components/ui';
-import { EnqueueSheet } from '@/features/documents/EnqueueSheet';
+import { UploadSheet } from '@/features/documents/UploadSheet';
 import type { PickedFile } from '@/features/documents/pickers';
 import { errorMessage } from '@/lib/errors';
 import { writeTempBytes } from '@/lib/files';
@@ -35,7 +35,7 @@ function deleteQuietly(uri: string) {
 
 /**
  * BRD §8.2 scanning: ML Kit document scanner (edge detection, crop, rotate, filters, multi-page)
- * → preview / reorder / remove pages → pdf-lib merges into one A4 PDF → choose category → upload queue.
+ * → preview / reorder / remove pages → pdf-lib merges into one A4 PDF → choose category → saved into the case (the engine moves the PDF into document storage).
  */
 export default function ScanScreen() {
   const { id: caseId, label } = useLocalSearchParams<{ id: string; label?: string }>();
@@ -167,12 +167,12 @@ export default function ScanScreen() {
           <Button title="Create PDF" icon="document-text-outline" onPress={() => void buildPdf()} loading={building} style={{ flex: 1.4 }} />
         </View>
       ) : null}
-      <EnqueueSheet
+      <UploadSheet
         files={pdf}
         caseId={caseId}
-        caseLabel={label}
+        defaultCategoryCode="other_documents"
         onClose={() => setPdf(null)}
-        onQueued={() => {
+        onSaved={() => {
           pages.forEach(deleteQuietly);
           setPages([]);
           router.back();

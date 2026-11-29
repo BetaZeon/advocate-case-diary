@@ -1,7 +1,8 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { getSignedUrl, type CmsClient, type ExportedFile } from '@cms/api';
+import { getDocumentUrl, type CmsClient, type ExportedFile } from '@cms/api';
 import { ALLOWED_UPLOAD_MIME, fileExtension, safeFileName } from '@cms/shared';
+import { toUri } from '@/engine/paths';
 
 export function mimeFromName(name: string, fallback?: string | null): string {
   return ALLOWED_UPLOAD_MIME[fileExtension(name)] ?? fallback ?? 'application/octet-stream';
@@ -17,13 +18,19 @@ function cacheDir(name: string): Directory {
   return dir;
 }
 
-/** Download a stored document (signed URL → app cache). Re-uses an existing cached copy. */
-export async function downloadToCache(client: CmsClient, doc: { id: string; storagePath: string; fileName: string }): Promise<File> {
-  // One folder per document keeps the original file name (shown by viewers / share targets).
+/**
+ * A stored document under its original file name (viewer apps and share targets show the name), as a copy in the
+ * cache: the stored file keeps its `<uuid>-name` key and never leaves app-private storage.
+ */
+export async function documentFile(client: CmsClient, doc: { id: string; fileName: string }): Promise<File> {
+  const src = new File(toUri(await getDocumentUrl(client, doc.id)));
   const target = new File(cacheDir(`documents/${doc.id}`), safeFileName(doc.fileName));
-  if (target.exists && target.size > 0) return target;
-  const url = await getSignedUrl(client, doc.storagePath, 300);
-  return File.downloadFileAsync(url, target, { idempotent: true });
+  if (target.exists) {
+    if (target.size === src.size) return target;
+    target.delete();
+  }
+  await src.copy(target);
+  return target;
 }
 
 /** Open with the system viewer (PDF reader, Word, gallery…); falls back to the share sheet. */
@@ -44,13 +51,19 @@ export async function shareFile(file: File, mimeType: string, title?: string): P
   await Sharing.shareAsync(file.uri, { mimeType, dialogTitle: title ?? file.name });
 }
 
-/** Write an exported report (ArrayBuffer from exportReport) into the cache and return the file. */
-export async function writeExport(exp: ExportedFile): Promise<File> {
-  const file = new File(cacheDir('reports'), safeFileName(exp.fileName));
-  if (file.exists) file.delete();
-  file.create();
-  await file.write(new Uint8Array(exp.data));
-  return file;
+/** An exported report as a File (local transport: already written to the cache by the engine). */
+export async function exportedFile(exp: ExportedFile): Promise<File> {
+  const target = new File(cacheDir('reports'), safeFileName(exp.fileName));
+  if (target.exists) target.delete();
+  const src = exp.uri ?? exp.path;
+  if (src) {
+    await new File(toUri(src)).move(target);
+    return target;
+  }
+  if (!exp.data) throw new Error('The report file is missing.');
+  target.create();
+  await target.write(new Uint8Array(exp.data));
+  return target;
 }
 
 /** Temp file for a freshly generated PDF (scanner). */

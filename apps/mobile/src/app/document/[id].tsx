@@ -4,31 +4,31 @@ import { Image } from 'expo-image';
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useCmsClient, useSignedUrl } from '@cms/api';
+import { useCmsClient, useDocumentUrl } from '@cms/api';
 import { formatBytes } from '@cms/shared';
 import { Screen } from '@/components/Screen';
 import { Button, Card, InlineError, InfoRow } from '@/components/ui';
 import { docIcon } from '@/features/documents/CaseDocuments';
 import { errorMessage } from '@/lib/errors';
-import { downloadToCache, isImageMime, openFile, shareFile } from '@/lib/files';
+import { documentFile, isImageMime, openFile, shareFile } from '@/lib/files';
 import { colors, font, spacing } from '@/theme';
 
-/** Images render in-app (signed URL); PDFs / Office files are downloaded and opened in the system viewer. */
+/** Images render in-app (local file); PDFs / Office files open in the system viewer. */
 export default function DocumentViewerScreen() {
-  const p = useLocalSearchParams<{ id: string; storagePath: string; fileName: string; mimeType: string; size?: string; category?: string }>();
+  const p = useLocalSearchParams<{ id: string; fileName: string; mimeType: string; size?: string; category?: string }>();
   const client = useCmsClient();
   const image = isImageMime(p.mimeType);
-  const signed = useSignedUrl(image ? p.storagePath : null, 600);
+  const signed = useDocumentUrl(image ? p.id : null);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState<'open' | 'share' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const ensureFile = useCallback(async () => {
     if (file) return file;
-    const f = await downloadToCache(client, { id: p.id, storagePath: p.storagePath, fileName: p.fileName });
+    const f = await documentFile(client, { id: p.id, fileName: p.fileName });
     setFile(f);
     return f;
-  }, [client, file, p.id, p.storagePath, p.fileName]);
+  }, [client, file, p.id, p.fileName]);
 
   const run = async (kind: 'open' | 'share') => {
     setBusy(kind);

@@ -6,7 +6,6 @@ import { BottomSheet } from '@/components/BottomSheet';
 import { DateField, SelectField, TextField } from '@/components/fields';
 import { Button, InlineError } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
-import { useIsOnline } from '@/providers/NetworkProvider';
 import { colors, font, spacing } from '@/theme';
 import { ActionFormError, actionFields, buildActionInput, localIsoDate, reasonOptions, type ActionFormValues } from './actionForm';
 
@@ -38,7 +37,6 @@ export function ActionFormSheet({ target, action, onClose, onDone }: SheetProps)
 }
 
 function ActionForm({ target, action, onClose, onDone }: { target: ActionTarget; action: CaseAction; onClose: () => void; onDone?: (action: CaseAction) => void }) {
-  const online = useIsOnline();
   const mutation = useCaseAction();
   const [values, setValues] = useState<ActionFormValues>(() => ({ date: localIsoDate() }));
   const [fieldError, setFieldError] = useState<{ field: string; message: string } | null>(null);
@@ -87,11 +85,11 @@ function ActionForm({ target, action, onClose, onDone }: { target: ActionTarget;
         <>
           <Button title="Cancel" variant="secondary" onPress={onClose} style={{ flex: 1 }} />
           <Button
-            title={online ? 'Save' : 'Offline'}
+            title="Save"
             icon="checkmark"
             onPress={submit}
             loading={mutation.isPending}
-            disabled={!online}
+           
             variant={action === 'close_case' || action === 'archive_case' ? 'danger' : 'primary'}
             style={{ flex: 1.4 }}
           />
@@ -140,7 +138,6 @@ function ActionForm({ target, action, onClose, onDone }: { target: ActionTarget;
           placeholder={f.remarksRequired ? 'e.g. Company reassigned the matter to its panel advocate' : 'Optional'}
         />
         {CONFIRM_ACTIONS.has(action) ? <Text style={{ color: colors.textMuted, fontSize: font.sm, marginBottom: spacing.sm }}>{CONFIRM_TEXT[action]}</Text> : null}
-        {!online ? <InlineError message="You're offline — this action needs a connection." /> : null}
         <InlineError message={mutation.error ? errorMessage(mutation.error) : null} />
       </View>
     </BottomSheet>

@@ -9,7 +9,6 @@ import { Screen } from '@/components/Screen';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { EmptyState, ErrorState, LoadingView, type IconName } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
-import { useIsOnline } from '@/providers/NetworkProvider';
 import { colors, font, spacing } from '@/theme';
 
 const ICONS: Partial<Record<AppNotification['type'], IconName>> = {
@@ -55,7 +54,6 @@ const Row = memo(function Row({ n, onPress }: { n: AppNotification; onPress: (n:
 
 export default function NotificationsScreen() {
   const client = useCmsClient();
-  const online = useIsOnline();
   const navigation = useNavigation();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const markRead = useMarkRead();
@@ -81,8 +79,8 @@ export default function NotificationsScreen() {
       headerRight: () => (
         <Pressable
           onPress={() => markAllRead()}
-          disabled={!online || markingAll}
-          style={{ paddingHorizontal: spacing.lg, minHeight: 44, justifyContent: 'center', opacity: online ? 1 : 0.5 }}
+          disabled={markingAll}
+          style={{ paddingHorizontal: spacing.lg, minHeight: 44, justifyContent: 'center', opacity: 1 }}
           accessibilityRole="button"
           accessibilityLabel="Mark all as read"
         >
@@ -90,14 +88,14 @@ export default function NotificationsScreen() {
         </Pressable>
       ),
     });
-  }, [navigation, markAllRead, markingAll, online]);
+  }, [navigation, markAllRead, markingAll]);
 
   const onPress = useCallback(
     (n: AppNotification) => {
-      if (!n.read_at && online) markRead.mutate(n.id);
+      if (!n.read_at) markRead.mutate(n.id);
       if (n.case_id) router.push({ pathname: '/case/[id]', params: { id: n.case_id } });
     },
-    [markRead, online],
+    [markRead],
   );
 
   return (

@@ -1,6 +1,6 @@
 /**
  * Must be imported first (src/app/_layout.tsx).
- * - URL / URLSearchParams: RN's built-in URL is incomplete; supabase-js needs a full implementation.
+ * - URL / URLSearchParams: RN's built-in URL is incomplete (used by expo-router links and @cms/shared helpers).
  * - crypto.getRandomValues / randomUUID: backed by expo-crypto (Hermes has no Web Crypto).
  */
 import 'react-native-url-polyfill/auto';

@@ -9,7 +9,6 @@ import { DateField, SelectField, SwitchRow, TextField } from '@/components/field
 import { Button, Card, InlineError, SectionTitle } from '@/components/ui';
 import { errorMessage, fieldErrorMap } from '@/lib/errors';
 import { useCompanyOptions } from '@/lib/useCompanyOptions';
-import { useIsOnline } from '@/providers/NetworkProvider';
 import { colors, font, spacing } from '@/theme';
 
 export { caseToForm, emptyCaseForm, toCaseInput, type CaseFormValues } from './caseFormValues';
@@ -29,7 +28,6 @@ const resolver: Resolver<CaseFormValues> = async (values) => {
 type Duplicates = Extract<CreateCaseResult, { status: 'duplicate' }>['duplicates'];
 
 export function CaseForm({ mode, initial, caseId }: { mode: 'create' | 'edit'; initial?: CaseFormValues; caseId?: string }) {
-  const online = useIsOnline();
   const create = useCreateCase();
   const update = useUpdateCase();
   const [needsRegistration, setNeedsRegistration] = useState(false);
@@ -231,14 +229,13 @@ export function CaseForm({ mode, initial, caseId }: { mode: 'create' | 'edit'; i
         </Card>
 
         <View style={{ marginTop: spacing.lg, gap: spacing.sm }}>
-          {!online ? <InlineError message="You're offline — saving needs a connection." /> : null}
           <InlineError message={mutationError ? errorMessage(mutationError) : null} />
           <Button
             title={mode === 'create' ? 'Create case' : 'Save changes'}
             icon="checkmark"
             onPress={onSubmit}
             loading={create.isPending || update.isPending}
-            disabled={!online}
+           
           />
         </View>
       </ScrollView>

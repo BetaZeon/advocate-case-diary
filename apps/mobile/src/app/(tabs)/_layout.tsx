@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router/tabs';
 import type { ColorValue } from 'react-native';
-import { useRealtimeNotifications, useSession, useUnreadCount } from '@cms/api';
+import { useUnreadCount } from '@cms/api';
 import type { IconName } from '@/components/ui';
 import { colors } from '@/theme';
 
@@ -13,9 +13,8 @@ function icon(name: IconName, focusedName: IconName) {
 }
 
 export default function TabsLayout() {
-  const { user } = useSession();
-  useRealtimeNotifications(user?.id);
-  const unread = useUnreadCount({ refetchInterval: 60_000 });
+  // Kept fresh by useLiveUpdates (root layout) on every engine write, including writes from the web portal.
+  const unread = useUnreadCount();
   const badge = unread.data ? (unread.data > 99 ? '99+' : unread.data) : undefined;
 
   return (

@@ -1,0 +1,22 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.localserver'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.localserver"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+    consumerProguardFiles 'proguard-rules.pro'
+  }
+}
+
+dependencies {
+  // Small embeddable HTTP/1.1 server (thread per connection; we bound it with our own AsyncRunner).
+  implementation 'org.nanohttpd:nanohttpd:2.3.1'
+  implementation 'androidx.core:core-ktx:1.13.1'
+}

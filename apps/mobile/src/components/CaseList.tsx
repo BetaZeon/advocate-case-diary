@@ -7,7 +7,6 @@ import { ActionFormSheet } from '@/features/actions/ActionFormSheet';
 import { primaryActionFor } from '@/features/actions/actionForm';
 import { errorMessage } from '@/lib/errors';
 import { useInfiniteCases } from '@/lib/useInfiniteCases';
-import { useIsOnline } from '@/providers/NetworkProvider';
 import { colors, font, spacing } from '@/theme';
 import { CASE_ROW_HEIGHT, CASE_ROW_WITH_ACTION_HEIGHT, CaseListRow } from './CaseListRow';
 import { EmptyState, ErrorState, LoadingView } from './ui';
@@ -27,7 +26,6 @@ const keyExtractor = (item: CaseListItem) => item.id;
 
 /** Infinite-scrolling, pull-to-refresh case list with optional one-tap queue actions. */
 export function CaseList({ queue, params = {}, withActions, showDays, emptyTitle = 'No cases', emptyMessage, header }: CaseListProps) {
-  const online = useIsOnline();
   const q = useInfiniteCases(queue, params);
   const [target, setTarget] = useState<{ item: CaseListItem; action: CaseAction } | null>(null);
   const rowHeight = withActions ? CASE_ROW_WITH_ACTION_HEIGHT : CASE_ROW_HEIGHT;
@@ -45,13 +43,13 @@ export function CaseList({ queue, params = {}, withActions, showDays, emptyTitle
             onPress={onPress}
             primaryAction={action}
             onAction={withActions ? onAction : undefined}
-            actionDisabled={!online}
+           
             showDays={showDays}
           />
         </View>
       );
     },
-    [withActions, queue, onPress, onAction, online, showDays, rowHeight],
+    [withActions, queue, onPress, onAction, showDays, rowHeight],
   );
 
   const getItemLayout = useCallback((_: unknown, index: number) => ({ length: rowHeight, offset: rowHeight * index, index }), [rowHeight]);

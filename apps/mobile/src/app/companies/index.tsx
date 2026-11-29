@@ -11,12 +11,11 @@ import { SegmentedControl } from '@/components/SegmentedControl';
 import { Chip, EmptyState, ErrorState, LoadingView } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { useDebounced } from '@/lib/useDebounced';
-import { useIsOnline } from '@/providers/NetworkProvider';
 import { colors, font, spacing } from '@/theme';
 
 const ROW_HEIGHT = 76;
 
-const Row = memo(function Row({ c, onToggle, disabled }: { c: Company; onToggle: (c: Company) => void; disabled: boolean }) {
+const Row = memo(function Row({ c, onToggle }: { c: Company; onToggle: (c: Company) => void }) {
   return (
     <Pressable onPress={() => router.push({ pathname: '/companies/[id]', params: { id: c.id } })} style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.neutralBg }]} accessibilityRole="button">
       <Ionicons name="business" size={22} color={c.status === 'active' ? colors.primary : colors.textFaint} />
@@ -28,7 +27,7 @@ const Row = memo(function Row({ c, onToggle, disabled }: { c: Company; onToggle:
           {[c.contact_person, c.contact_number].filter(Boolean).join(' · ') || c.email || '—'}
         </Text>
       </View>
-      <Pressable onPress={() => onToggle(c)} disabled={disabled} hitSlop={8} accessibilityRole="button" accessibilityLabel={c.status === 'active' ? `Deactivate ${c.name}` : `Activate ${c.name}`}>
+      <Pressable onPress={() => onToggle(c)} hitSlop={8} accessibilityRole="button" accessibilityLabel={c.status === 'active' ? `Deactivate ${c.name}` : `Activate ${c.name}`}>
         <Chip label={c.status === 'active' ? 'Active' : 'Inactive'} tone={c.status === 'active' ? 'success' : 'neutral'} />
       </Pressable>
     </Pressable>
@@ -36,7 +35,6 @@ const Row = memo(function Row({ c, onToggle, disabled }: { c: Company; onToggle:
 });
 
 export default function CompaniesScreen() {
-  const online = useIsOnline();
   const [status, setStatus] = useState<'all' | CompanyStatus>('all');
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim());
@@ -78,14 +76,14 @@ export default function CompaniesScreen() {
         <FlatList
           data={list.data}
           keyExtractor={(c) => c.id}
-          renderItem={({ item }) => <Row c={item} onToggle={onToggle} disabled={!online} />}
+          renderItem={({ item }) => <Row c={item} onToggle={onToggle} />}
           getItemLayout={(_, index) => ({ length: ROW_HEIGHT, offset: ROW_HEIGHT * index, index })}
           contentContainerStyle={{ paddingTop: spacing.md, paddingBottom: 96, flexGrow: 1 }}
           refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={() => void list.refetch()} colors={[colors.primary]} />}
           ListEmptyComponent={<EmptyState icon="business-outline" title="No companies" message="Add the insurance companies that assign you cases." />}
         />
       )}
-      <Fab label="Add company" onPress={() => router.push('/companies/new')} disabled={!online} />
+      <Fab label="Add company" onPress={() => router.push('/companies/new')} />
     </Screen>
   );
 }

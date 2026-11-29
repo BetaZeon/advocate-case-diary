@@ -2,8 +2,9 @@ node_modules/
 .expo/
 dist/
 web-build/
-android/
-ios/
+# Generated native projects (CNG). Root-anchored so modules/*/android (the local-server Kotlin module) stays tracked.
+/android/
+/ios/
 
 *.apk
 *.aab
