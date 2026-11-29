@@ -1,0 +1,21 @@
+{
+  "name": "@cms/engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./http": "./src/http/index.ts",
+    "./node": "./src/drivers/node.ts"
+  },
+  "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
+  "dependencies": {
+    "@cms/shared": "workspace:*",
+    "@noble/hashes": "^1.8.0",
+    "fflate": "^0.8.2",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": { "@types/node": "^22.15.0", "typescript": "^5.8.0", "vitest": "^3.1.0" }
+}
