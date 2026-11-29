@@ -25,6 +25,8 @@ export interface ActionFieldConfig {
   /** Reason picker (close / archive). */
   reason: ReasonKind;
   remarksLabel: string;
+  /** Remarks are mandatory (assign_to_other_advocate: the company's reason, BRD §9). */
+  remarksRequired: boolean;
 }
 
 const COURIER: ReadonlySet<CaseAction> = new Set(['mark_vakalatnama_received', 'mark_jawabdawa_sent', 'mark_jawabdawa_received']);
@@ -50,8 +52,9 @@ export function actionFields(action: CaseAction): ActionFieldConfig {
   const reason: ReasonKind = action === 'close_case' ? 'close' : action === 'archive_case' ? 'archive' : null;
   let remarksLabel = 'Remarks';
   if (reason || action === 'restore_case') remarksLabel = 'Note';
-  if (action === 'assign_to_other_advocate') remarksLabel = 'Reason / note';
+  if (action === 'assign_to_other_advocate') remarksLabel = 'Reason for reassignment';
   return {
+    remarksRequired: action === 'assign_to_other_advocate',
     date: DATED.has(action),
     dateLabel: DATE_LABELS[action] ?? 'Date',
     courier: COURIER.has(action),
@@ -139,6 +142,7 @@ export function buildActionInput<A extends CaseAction>(
       out = { remarks };
       break;
     case 'assign_to_other_advocate':
+      if (!remarks || remarks.length < 3) throw new ActionFormError('remarks', 'Enter the reason (at least 3 characters)');
       out = { reason: remarks };
       break;
     case 'close_case': {

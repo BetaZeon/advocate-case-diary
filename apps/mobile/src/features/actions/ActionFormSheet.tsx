@@ -131,11 +131,13 @@ function ActionForm({ target, action, onClose, onDone }: { target: ActionTarget;
         ) : null}
         <TextField
           label={f.remarksLabel}
+          required={f.remarksRequired}
+          error={fieldError?.field === 'remarks' ? fieldError.message : undefined}
           value={values.remarks ?? ''}
           onChangeText={(t) => set({ remarks: t })}
           multiline
           maxLength={1000}
-          placeholder="Optional"
+          placeholder={f.remarksRequired ? 'e.g. Company reassigned the matter to its panel advocate' : 'Optional'}
         />
         {CONFIRM_ACTIONS.has(action) ? <Text style={{ color: colors.textMuted, fontSize: font.sm, marginBottom: spacing.sm }}>{CONFIRM_TEXT[action]}</Text> : null}
         {!online ? <InlineError message="You're offline — this action needs a connection." /> : null}

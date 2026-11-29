@@ -74,10 +74,17 @@ describe('buildActionInput → performAction RPC args', () => {
     });
   });
 
+  it('assign_to_other_advocate requires a reason of at least 3 characters', () => {
+    expect(() => buildActionInput('assign_to_other_advocate', {}, TODAY)).toThrow(ActionFormError);
+    expect(() => buildActionInput('assign_to_other_advocate', { remarks: ' ab ' }, TODAY)).toThrow('at least 3');
+    expect(actionFields('assign_to_other_advocate').remarksRequired).toBe(true);
+    expect(actionFields('transfer_to_allocated').remarksRequired).toBe(false);
+  });
+
   it('every action has a field config and produces an input accepted by buildActionCall', () => {
     for (const a of CASE_ACTIONS) {
       const f = actionFields(a);
-      const values = { reason: f.reason === 'close' ? 'disposed' : f.reason === 'archive' ? 'other' : null, remarks: 'r' };
+      const values = { reason: f.reason === 'close' ? 'disposed' : f.reason === 'archive' ? 'other' : null, remarks: 'reason text' };
       expect(() => buildActionCall(CASE, a, buildActionInput(a, values, TODAY) as never)).not.toThrow();
     }
   });

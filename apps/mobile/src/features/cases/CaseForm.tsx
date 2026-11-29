@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Controller, useForm, type Resolver } from 'react-hook-form';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
-import { useCreateCase, useUpdateCase } from '@cms/api';
+import { duplicateCaseCodes, isCmsError, useCreateCase, useUpdateCase } from '@cms/api';
 import { caseInputSchema, type CaseInput, type CreateCaseResult } from '@cms/shared';
 import { FIELDS, emptyCaseForm, toCaseInput, type CaseFormValues } from './caseFormValues';
 import { DateField, SelectField, SwitchRow, TextField } from '@/components/fields';
@@ -41,7 +41,10 @@ export function CaseForm({ mode, initial, caseId }: { mode: 'create' | 'edit'; i
   useEffect(() => reset(defaults), [defaults, reset]);
 
   const companies = useCompanyOptions({ activeOnly: true, keepId: defaults.company_id || null });
-  const mutationError = create.error ?? update.error;
+  const [editDuplicates, setEditDuplicates] = useState<{ codes: string[]; patch: Partial<CaseInput> } | null>(null);
+  // A DUPLICATE from update_case is shown in the duplicate card, not as a generic error.
+  const updateError = update.error && update.error.code === 'DUPLICATE' && editDuplicates ? null : update.error;
+  const mutationError = create.error ?? updateError;
 
   const applyServerErrors = (e: unknown) => {
     const map = fieldErrorMap(e);
@@ -66,6 +69,27 @@ export function CaseForm({ mode, initial, caseId }: { mode: 'create' | 'edit'; i
     );
   };
 
+  const submitUpdate = (patch: Partial<CaseInput>, allowDuplicate: boolean) => {
+    if (!caseId) return;
+    update.mutate(
+      { caseId, patch, allowDuplicate },
+      {
+        onSuccess: () => {
+          setEditDuplicates(null);
+          router.back();
+        },
+        onError: (e) => {
+          if (isCmsError(e) && e.code === 'DUPLICATE') {
+            setEditDuplicates({ codes: duplicateCaseCodes(e), patch });
+            scrollRef.current?.scrollTo({ y: 0, animated: true });
+            return;
+          }
+          applyServerErrors(e);
+        },
+      },
+    );
+  };
+
   const onSubmit = () =>
     void handleSubmit(
     (values) => {
@@ -75,7 +99,7 @@ export function CaseForm({ mode, initial, caseId }: { mode: 'create' | 'edit'; i
       const dirty = Object.keys(formState.dirtyFields) as (keyof CaseFormValues)[];
       const patch = Object.fromEntries(dirty.map((k) => [k, input[k]])) as Partial<CaseInput>;
       if (dirty.length === 0) return router.back();
-      update.mutate({ caseId, patch }, { onSuccess: () => router.back(), onError: applyServerErrors });
+      submitUpdate(patch, false);
     },
     () => Alert.alert('Check the form', 'Some required fields are missing or invalid.'),
   )();
@@ -118,6 +142,25 @@ export function CaseForm({ mode, initial, caseId }: { mode: 'create' | 'edit'; i
             <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md }}>
               <Button title="Review" variant="secondary" compact onPress={() => setDuplicates(null)} style={{ flex: 1 }} />
               <Button title="Create anyway" compact onPress={() => submitCreate(getValues(), true)} loading={create.isPending} style={{ flex: 1.4 }} />
+            </View>
+          </Card>
+        ) : null}
+
+        {editDuplicates ? (
+          <Card style={styles.dup}>
+            <Text style={styles.dupTitle}>Possible duplicate</Text>
+            <Text style={styles.dupText}>
+              With these changes the company + appointment reference or claim number matches{' '}
+              {editDuplicates.codes.length ? 'these existing cases:' : 'an existing case.'}
+            </Text>
+            {editDuplicates.codes.map((code) => (
+              <Text key={code} style={[styles.dupCode, styles.dupRow]}>
+                {code}
+              </Text>
+            ))}
+            <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md }}>
+              <Button title="Review" variant="secondary" compact onPress={() => setEditDuplicates(null)} style={{ flex: 1 }} />
+              <Button title="Save anyway" compact onPress={() => submitUpdate(editDuplicates.patch, true)} loading={update.isPending} style={{ flex: 1.4 }} />
             </View>
           </Card>
         ) : null}

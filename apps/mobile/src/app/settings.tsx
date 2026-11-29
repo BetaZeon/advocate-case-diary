@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
-import { useSettings, useUpdateSettings } from '@cms/api';
-import { DEFAULT_REMINDER_THRESHOLDS, settingsSchema, type AppSettings } from '@cms/shared';
+import { useProfile, useSetProfilePhone, useSettings, useUpdateSettings } from '@cms/api';
+import { DEFAULT_REMINDER_THRESHOLDS, profilePhoneSchema, settingsSchema, type AppSettings } from '@cms/shared';
 import { TextField } from '@/components/fields';
 import { Screen } from '@/components/Screen';
 import { Button, Card, ErrorState, InlineError, LoadingView, SectionTitle } from '@/components/ui';
@@ -21,6 +21,68 @@ export default function SettingsScreen() {
   if (settings.isPending) return <LoadingView />;
   if (settings.isError) return <ErrorState message={errorMessage(settings.error)} onRetry={() => void settings.refetch()} />;
   return <SettingsForm key={settings.data.owner_id} initial={settings.data} />;
+}
+
+/** Mobile number used for phone + password sign-in (rpc set_profile_phone; normalised to +91… by the DB). */
+function PhoneSection() {
+  const profile = useProfile();
+  if (profile.isPending) return <LoadingView />;
+  if (profile.isError) return <InlineError message={errorMessage(profile.error)} />;
+  return <PhoneForm initial={profile.data?.phone ?? ''} />;
+}
+
+function PhoneForm({ initial }: { initial: string }) {
+  const online = useIsOnline();
+  const setPhone = useSetProfilePhone();
+  const [phone, setPhoneValue] = useState(initial);
+  const [error, setError] = useState<string | undefined>();
+  const [saved, setSaved] = useState<string | null>(null);
+
+  const save = () => {
+    setSaved(null);
+    const r = profilePhoneSchema.safeParse({ phone });
+    if (!r.success) return setError(r.error.issues[0]?.message ?? 'Enter a valid mobile number');
+    setError(undefined);
+    setPhone.mutate(r.data.phone || null, {
+      onSuccess: (stored) => {
+        setPhoneValue(stored ?? '');
+        setSaved(stored ? `Saved as ${stored}. You can now sign in with this number.` : 'Mobile number removed.');
+      },
+    });
+  };
+
+  return (
+    <>
+      <SectionTitle title="Mobile number (sign-in)" />
+      <Card>
+        <TextField
+          label="Mobile number"
+          value={phone}
+          onChangeText={(t) => {
+            setPhoneValue(t);
+            setSaved(null);
+          }}
+          keyboardType="phone-pad"
+          autoComplete="tel"
+          placeholder="e.g. 98765 43210"
+          maxLength={25}
+          error={error}
+          hint="10-digit numbers are saved as +91. Leave empty to remove phone sign-in."
+        />
+        <InlineError message={setPhone.error ? errorMessage(setPhone.error) : null} />
+        {saved ? <Text style={styles.saved}>{saved}</Text> : null}
+        <Button
+          title="Save mobile number"
+          icon="call-outline"
+          variant="secondary"
+          onPress={save}
+          loading={setPhone.isPending}
+          disabled={!online || phone.trim() === initial.trim()}
+          style={{ marginTop: spacing.sm }}
+        />
+      </Card>
+    </>
+  );
 }
 
 function SettingsForm({ initial }: { initial: AppSettings }) {
@@ -49,6 +111,7 @@ function SettingsForm({ initial }: { initial: AppSettings }) {
   return (
     <Screen>
       <ScrollView contentContainerStyle={{ padding: spacing.lg }} keyboardShouldPersistTaps="handled">
+        <PhoneSection />
         <SectionTitle title="Reminder thresholds" />
         <Card>
           {FIELDS.map((f) => (

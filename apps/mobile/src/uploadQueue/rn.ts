@@ -11,7 +11,7 @@ import {
   CmsError,
   buildStoragePath,
   isCmsError,
-  registerUploadedDocument,
+  finalizeUploadedDocument,
   toCmsError,
   uploadDocument,
   validateUpload,
@@ -147,7 +147,9 @@ export function createSupabaseUploader(client: CmsClient, cfg: { url: string; an
             if (res.status === 413 || res.status === 415) throw new PermanentUploadError(msg);
             throw new CmsError(res.status === 401 || res.status === 403 ? 'AUTH' : 'STORAGE', msg);
           }
-          await registerUploadedDocument(client, {
+          // register_document verifies the object exists and reads size/mime from storage metadata; finalize also
+          // removes the object on a definitive failure and resolves network-ambiguous outcomes.
+          await finalizeUploadedDocument(client, {
             caseId: job.caseId,
             categoryId: job.categoryId,
             fileName: job.fileName,
