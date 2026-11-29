@@ -37,14 +37,14 @@
 <div class="wrap">
 
 <h1>Build Status: Advocate Case Management System</h1>
-<p class="sub">Built from BRD v2.0 · status as of 29 Nov 2026 · git <code>80210c1</code></p>
+<p class="sub">Built from BRD v2.0 · status as of 29 Nov 2026 · git <code>03d3d87</code> · limitations fixed</p>
 
-<div class="banner">Ready to run locally and to deploy. All test suites pass. Nothing has been deployed to the cloud yet: that needs your accounts (see §6).</div>
+<div class="banner">Ready to run locally and to deploy. All test suites pass, and the earlier known limitations are fixed. Nothing has been deployed to the cloud yet: that needs your accounts (see §6).</div>
 
 <div class="stats">
   <div class="stat"><b>3</b><span>apps: Android, web portal, backend</span></div>
-  <div class="stat"><b>503</b><span>automated tests, all passing</span></div>
-  <div class="stat"><b>16</b><span>database migrations</span></div>
+  <div class="stat"><b>546</b><span>automated tests, all passing</span></div>
+  <div class="stat"><b>17</b><span>database migrations</span></div>
   <div class="stat"><b>15/15</b><span>review findings fixed</span></div>
   <div class="stat"><b>~23.8k</b><span>lines of source, 250 files</span></div>
 </div>
@@ -92,23 +92,24 @@
 <h2>2. Test results (final run, after a clean database reset)</h2>
 <table>
   <tr><th>Suite</th><th>What it covers</th><th class="num">Result</th></tr>
-  <tr><td>Database (pgTAP)</td><td>Data isolation between users, every allowed and blocked transition, queue membership, duplicates, documents, dashboard, search, reports, no client deletes, IST dates</td><td class="num"><span class="tag ok">276 / 276</span></td></tr>
-  <tr><td>Server functions</td><td>All 9 reports in both formats, authorisation, mobile login and lockout, trash and stray-file purge</td><td class="num"><span class="tag ok">44 / 44</span></td></tr>
+  <tr><td>Database (pgTAP)</td><td>Data isolation between users, every allowed and blocked transition, queue membership, duplicates, documents, dashboard, search, reports, no client deletes, IST dates, login throttling</td><td class="num"><span class="tag ok">293 / 293</span></td></tr>
+  <tr><td>Server functions</td><td>All 9 reports in both formats, authorisation, mobile login and tiered lockout, Hindi PDF fonts, real demo files, trash and stray-file purge</td><td class="num"><span class="tag ok">49 / 49</span></td></tr>
   <tr><td>Data layer</td><td>Mapping of actions to database calls, uploads, error handling, sign-in routing</td><td class="num"><span class="tag ok">83 / 83</span></td></tr>
   <tr><td>Shared rules</td><td>Status transitions and validation</td><td class="num"><span class="tag ok">20 / 20</span></td></tr>
-  <tr><td>Web unit tests</td><td>Redirect safety, upload progress, helpers</td><td class="num"><span class="tag ok">25 / 25</span></td></tr>
-  <tr><td>Web end-to-end (Playwright)</td><td>Every BRD workflow in a real browser, security headers, password reset</td><td class="num"><span class="tag ok">29 / 29</span></td></tr>
-  <tr><td>Android unit tests</td><td>Upload queue, PDF merge, action and case forms</td><td class="num"><span class="tag ok">26 / 26</span></td></tr>
+  <tr><td>Web unit tests</td><td>Redirect safety, upload progress, CSP builder, idle timer, helpers</td><td class="num"><span class="tag ok">30 / 30</span></td></tr>
+  <tr><td>Web end-to-end (Playwright)</td><td>Every BRD workflow in a real browser, nonce CSP on the production server, idle sign-out across tabs, password reset</td><td class="num"><span class="tag ok">31 / 31</span></td></tr>
+  <tr><td>Android unit tests</td><td>Upload queue, PDF merge, action and case forms, idle timer, reset links</td><td class="num"><span class="tag ok">40 / 40</span></td></tr>
   <tr><td>Builds &amp; static checks</td><td>Type checks for all packages, web and Android lint, web production build, Android bundle, Android native project generation, <code>expo-doctor</code> 20/20</td><td class="num"><span class="tag ok">all pass</span></td></tr>
-  <tr><td>Manual check on an Android emulator</td><td>Login, queues, actions, case create and edit, scan → PDF → upload, offline queue, export, notifications, change password, phone setting</td><td class="num"><span class="tag ok">worked</span></td></tr>
+  <tr><td>Manual check on an Android emulator</td><td>Login, queues, actions, case create and edit, scan → PDF → upload, offline queue, export, notifications, change password, phone setting, in-app password reset, idle sign-out, locally built release APK</td><td class="num"><span class="tag ok">worked</span></td></tr>
+  <tr><td>Physical phone (Pixel 11 Pro)</td><td>Release APK installed and opened on the login screen. Login and the rest were not tested: an ad from another app on the phone covered the screen, so testing stopped</td><td class="num"><span class="tag warn">partial</span></td></tr>
 </table>
 
 <h2>3. BRD coverage</h2>
 <div class="card">
-  <p>An independent reviewer mapped every BRD section (§3–§21) and acceptance criteria AC-01 to AC-15 to the code. After the fixes, all of them are <span class="tag ok">Done</span>. Two items have limits, listed in §5:</p>
+  <p>An independent reviewer mapped every BRD section (§3–§21) and acceptance criteria AC-01 to AC-15 to the code. After the fixes, all of them are <span class="tag ok">Done</span>. Two items have notes:</p>
   <ul>
-    <li><b>§17.2 automatic session expiry:</b> sessions use 1-hour tokens. An inactivity timeout is a Supabase setting on paid plans and is documented, not enforced in code.</li>
-    <li><b>AC-12 web/mobile sync:</b> it works through the shared backend, so a change on one shows on the other after a refresh. It was tested on an emulator, not yet on a physical phone.</li>
+    <li><b>§17.2 automatic session expiry:</b> now enforced in both apps: sign-out after 30 minutes idle, with a warning 1 minute before. On web it applies across tabs; on Android, background time counts as idle and sign-out waits for running uploads.</li>
+    <li><b>AC-12 web/mobile sync:</b> it works through the shared backend, so a change on one shows on the other after a refresh. It was tested on an emulator; the physical-phone test is unfinished (§5).</li>
   </ul>
   <p>The BRD gaps flagged in <code>BRD_Analysis.html</code> were resolved as you approved:</p>
   <ul>
@@ -126,35 +127,38 @@
 <pre><code># one-time
 pnpm install
 pnpm db:start                 # Docker must be running; prints the local keys
+pnpm db:reset                 # demo data plus real sample files for the 31 demo documents
 
 # web portal → http://localhost:3000
 pnpm --filter web dev
 
 # Android (emulator; the scanner needs this dev build, not Expo Go)
 cd apps/mobile && npx expo run:android
+# installable release APK without an Expo account: see apps/mobile/README.md
 
 # all tests
 pnpm db:test && pnpm test:functions && pnpm test
 pnpm --filter web e2e</code></pre>
 <p><b>Demo login (local only):</b> <code>advocate@example.com</code> / <code>Password123!</code>, or mobile <code>9876543210</code>. The env files <code>apps/web/.env.local</code> and <code>apps/mobile/.env</code> are already filled in with the local development keys and are not committed. Full instructions are in <code>README.md</code>.</p>
 
-<h2>5. Known limitations</h2>
+<h2>5. Limitations: fixed, and what remains</h2>
 <table>
-  <tr><th style="width:30%">Item</th><th>Detail</th></tr>
-  <tr><td><span class="tag warn">PDF + Hindi</span></td><td>PDF reports use a built-in font, so Hindi text prints as <code>?</code>. Excel exports keep Hindi. Fix: embed a Devanagari font (e.g. Noto Sans Devanagari) in the export function.</td></tr>
-  <tr><td><span class="tag warn">Phone-login lockout</span></td><td>After 5 wrong attempts, login by that mobile number is locked for 15 minutes. Anyone who knows the number can trigger this on purpose. Email login is unaffected, and an admin unlock is documented.</td></tr>
-  <tr><td><span class="tag warn">Seeded documents</span></td><td>The 31 demo documents are records only, with no files behind them, so opening them returns "not found". Real uploads work.</td></tr>
-  <tr><td><span class="tag warn">Not yet tested</span></td><td>A physical Android phone, a cloud <code>eas build</code>, and scanning a real multi-page paper document. All of these were checked only on an emulator.</td></tr>
-  <tr><td><span class="tag warn">Mobile password reset</span></td><td>The reset email opens the web reset page; there is no in-app reset screen.</td></tr>
-  <tr><td><span class="tag warn">Content-Security-Policy</span></td><td>It allows inline scripts, because Next.js needs them unless nonce middleware is added. All other headers are strict.</td></tr>
+  <tr><th style="width:26%">Earlier limitation</th><th>Now</th></tr>
+  <tr><td><span class="tag ok">Fixed</span> PDF + Hindi</td><td>Noto Sans Devanagari font, with HarfBuzz text shaping. Joined letters and the ि vowel sign render correctly; checked by eye on rendered pages, and mixed Hindi and English works. Small catch: copying joined Hindi letters out of the PDF may lose some text, though they display correctly.</td></tr>
+  <tr><td><span class="tag ok">Fixed</span> Phone-login lockout abuse</td><td>The lock now applies per number <i>and</i> source address (5 failures in 15 minutes), per address (20), and per number from anywhere (50 an hour), with a growing delay. A lock caused from one connection doesn't block the real advocate on another; a test proves this. Remaining limit: a large attack spread across many addresses can still trip the 50-an-hour lock. A CAPTCHA option is documented for production.</td></tr>
+  <tr><td><span class="tag ok">Fixed</span> Seeded documents</td><td><code>pnpm db:reset</code> uploads a real sample file for each of the 31 demo documents, and all of them open.</td></tr>
+  <tr><td><span class="tag ok">Fixed</span> Mobile password reset</td><td>The reset email opens the app (<code>cmsmobile://reset-password</code>), where you set the new password in the app. Tested on the emulator. One step was simulated: opening the email link and being handed to the app, because the local link points to the Mac.</td></tr>
+  <tr><td><span class="tag ok">Fixed</span> Content-Security-Policy</td><td>Each request gets its own nonce, and inline scripts are no longer allowed. Inline <i>styles</i> are still allowed, because the UI libraries need them. Verified on the production server with no policy violations.</td></tr>
+  <tr><td><span class="tag ok">Fixed</span> Building without an Expo account</td><td>A release APK (88.6&nbsp;MB) can now be built locally on the Mac. It installed and logged in on the emulator. Steps are in <code>apps/mobile/README.md</code>.</td></tr>
+  <tr><td><span class="tag warn">Partial</span> Physical phone</td><td>The app installed and opened on your Pixel. Testing then stopped, because an ad from another app (<code>com.doxnet.pocketshow</code>) took over the screen while the demo login was being typed. That text may have gone into the ad; it is only the local demo account. Login, browsing and the scanner were not tested on the phone.</td></tr>
 </table>
 
 <h2>6. What needs you</h2>
 <ol>
-  <li><b>Production deployment</b> <span class="tag todo">your accounts</span>: a Supabase project in the Mumbai region, Vercel for the web portal and an Expo/EAS account for the APK. Follow <code>docs/DEPLOYMENT.md</code>; it ends with a go-live checklist. Create the advocate's login through the Supabase invite, because public sign-up is turned off.</li>
+  <li><b>Finish the phone test</b>: the app is installed on your Pixel and points at <code>192.168.1.28:54321</code>. Keep the Mac on the same Wi-Fi with <code>pnpm db:start</code> running, log in, browse, and scan a real multi-page paper document. To remove it: <code>adb uninstall com.advocate.casediary</code>.</li>
+  <li><b>Production deployment</b> <span class="tag todo">your accounts</span>: a Supabase project in the Mumbai region, Vercel for the web portal, and an Expo/EAS account or a local keystore for the APK. Follow <code>docs/DEPLOYMENT.md</code>; it ends with a go-live checklist. Create the advocate's login through the Supabase invite, because public sign-up is turned off.</li>
   <li><b>Legal check</b>: the data-protection (DPDP) section of the deployment guide gives a 72-hour breach-reporting window. Please confirm that with counsel.</li>
   <li><b>Template file</b>: the Expo template created <code>apps/mobile/.claude/settings.json</code>, which turns on an Expo plugin for Claude Code. It is not committed. Keep it or delete it.</li>
-  <li><b>Test on a real phone</b>: install the preview APK (<code>eas build -p android --profile preview</code>) and scan a real multi-page document.</li>
 </ol>
 
 <h2>7. How it was built</h2>
@@ -164,6 +168,7 @@ pnpm --filter web e2e</code></pre>
   <tr><td>1 (parallel)</td><td>Database agent (backend and 225 tests) and data-layer agent</td><td><code>f6f4806</code></td></tr>
   <tr><td>2 (parallel)</td><td>Web, Android and server-functions/docs agents</td><td><code>e7b03c5</code>, <code>b3e6ba6</code></td></tr>
   <tr><td>3</td><td>Independent security and BRD-coverage review (1 high, 4 medium, 10 low findings), then a fixer agent and an Android follow-up</td><td><code>19bf523</code>, <code>80210c1</code></td></tr>
+  <tr><td>Limitations</td><td>Backend and web fixer agent, plus the Android agent, in parallel</td><td><code>a8a0258</code>, <code>03d3d87</code></td></tr>
   <tr><td>Final</td><td>Clean database reset and a full re-run of every suite (this page)</td><td></td></tr>
 </table>
 
