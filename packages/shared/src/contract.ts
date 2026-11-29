@@ -291,4 +291,12 @@ export type RpcErrorCode = (typeof RPC_ERROR_CODES)[number];
 
 /** Edge function: POST /functions/v1/export-report  body: ReportRequest, header Authorization: Bearer <user jwt>
  *  → 200 with file bytes (Content-Disposition attachment). */
-export const EDGE_FUNCTIONS = { exportReport: 'export-report', purgeTrash: 'purge-trash' } as const;
+export const EDGE_FUNCTIONS = { exportReport: 'export-report', purgeTrash: 'purge-trash', phoneLogin: 'phone-login' } as const;
+
+/** Edge function: POST /functions/v1/phone-login  body: { phone: string; password: string } (anon key)
+ *  → 200 { access_token, refresh_token } (client then calls supabase.auth.setSession) | 401 { error: 'INVALID_CREDENTIALS' }.
+ *  Looks up profiles.phone server-side (service role) so emails are never exposed to anonymous callers. */
+export interface PhoneLoginResponse { access_token: string; refresh_token: string }
+
+/** purge_expired_documents() — service_role only. Deletes case_documents rows whose deleted_at is older than
+ *  TRASH_RETENTION_DAYS and returns their storage_path values so the purge-trash edge function can remove the objects. */
