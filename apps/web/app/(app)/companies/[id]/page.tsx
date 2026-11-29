@@ -1,0 +1,63 @@
+'use client';
+import { Suspense, use, useMemo } from 'react';
+import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
+import { formatDateTime } from '@cms/shared';
+import { useCompany, useCompanyCaseCount } from '@cms/api';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent } from '@/components/ui/card';
+import { ErrorState, LoadingBlock, PageHeader } from '@/components/app/states';
+import { CompanyActions } from '@/components/app/company-actions';
+import { CaseTable } from '@/components/app/case-table';
+
+export default function CompanyDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const q = useCompany(id);
+  const count = useCompanyCaseCount(id);
+  const fixed = useMemo(() => ({ company_id: id }), [id]);
+  if (q.isLoading) return <LoadingBlock rows={8} />;
+  if (q.isError || !q.data) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
+  const c = q.data;
+  const items: [string, string | null][] = [
+    ['Contact person', c.contact_person],
+    ['Contact number', c.contact_number],
+    ['Email', c.email],
+    ['Address', c.address],
+    ['Office address', c.office_address],
+    ['Remarks', c.remarks],
+    ['Added', formatDateTime(c.created_at)],
+  ];
+  return (
+    <div className="flex flex-col gap-4">
+      <Link href="/companies" className="inline-flex items-center gap-1 text-sm text-primary hover:underline">
+        <ArrowLeft className="size-4" /> All companies
+      </Link>
+      <PageHeader
+        title={
+          <span className="flex items-center gap-3">
+            {c.name}
+            <Badge variant={c.status === 'active' ? 'success' : 'muted'}>{c.status === 'active' ? 'Active' : 'Inactive'}</Badge>
+          </span>
+        }
+        description={count.data !== undefined ? `${count.data} case${count.data === 1 ? '' : 's'}` : undefined}
+        actions={<CompanyActions company={c} afterDelete="/companies" asButtons />}
+      />
+      <Card>
+        <CardContent className="p-4">
+          <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
+            {items.map(([k, v]) => (
+              <div key={k}>
+                <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{k}</dt>
+                <dd className="mt-0.5 whitespace-pre-wrap break-words text-sm">{v || '—'}</dd>
+              </div>
+            ))}
+          </dl>
+        </CardContent>
+      </Card>
+      <h2 className="text-lg font-semibold">Cases of this company</h2>
+      <Suspense fallback={<LoadingBlock rows={6} />}>
+        <CaseTable queue="all" fixedFilters={fixed} emptyTitle="No cases for this company yet" />
+      </Suspense>
+    </div>
+  );
+}

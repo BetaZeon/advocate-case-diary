@@ -84,7 +84,8 @@ export async function signIn(client: CmsClient, identifier: string, password: st
 }
 
 export async function signOut(client: CmsClient): Promise<void> {
-  const { error } = await client.auth.signOut();
+  // local scope: signing out on one device must not end sessions on the other (web vs mobile)
+  const { error } = await client.auth.signOut({ scope: 'local' });
   if (error) throw toCmsError(error);
 }
 

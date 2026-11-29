@@ -14,6 +14,7 @@
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
     "db:test": "supabase test db",
+    "test:functions": "node --test supabase/functions/tests/*.test.mjs",
     "db:types": "supabase gen types typescript --local > packages/db-types/src/database.types.ts"
   },
   "devDependencies": {
