@@ -68,6 +68,8 @@ function Composer({ companyId, initialCaseIds }: { companyId: string; initialCas
   const [draft, setDraft] = useState<EmailDraft | null>(null);
   const [allCases, setAllCases] = useState<EmailDraftCase[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
+  /** Per-document tick overrides; untouched documents follow `suggested` (WS documents ticked). */
+  const [docTicks, setDocTicks] = useState<Record<string, boolean>>({});
   const [templateId, setTemplateId] = useState<string>('');
   const [recipients, setRecipients] = useState<Recipients>(EMPTY_RECIPIENTS);
   const [subject, setSubject] = useState('');
@@ -183,7 +185,7 @@ function Composer({ companyId, initialCaseIds }: { companyId: string; initialCas
         to: recipients.to,
         cc: recipients.cc,
         bcc: recipients.bcc,
-        attachmentCount: draft.attachments.length,
+        attachmentCount: draft.attachments.filter((a) => docTicks[a.document_id] ?? a.suggested).length,
       });
       return true;
     } catch (e) {
@@ -408,32 +410,74 @@ function Composer({ companyId, initialCaseIds }: { companyId: string; initialCas
           <CardTitle className="flex items-center gap-2">
             <Paperclip className="size-5" aria-hidden /> Attachments
           </CardTitle>
-          <CardDescription>Gmail cannot pick these up by itself. Download them first; then in Gmail, click 📎 and choose the downloaded files.</CardDescription>
+          <CardDescription>
+            WS documents are ticked; tick any other document you want to send. Gmail cannot pick files up by itself: download the
+            ticked files, then in Gmail click 📎 (or drag the files into the Gmail window).
+          </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-4">
           {draft.attachments.length === 0 ? (
             <EmptyState
-              title="No Jawabdawa files in these cases"
+              title="No documents in these cases"
               description="Upload the WS on the case’s Documents tab if you want to attach it."
               className="py-6"
             />
           ) : (
-            <ul className="divide-y rounded-xl border" aria-label="Attachments">
-              {draft.attachments.map((a) => (
-                <li key={a.document_id} data-attachment={a.file_name} className="flex min-h-14 flex-wrap items-center gap-3 px-4 py-2">
-                  <FileText className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="min-w-0 flex-1">
-                    <span className="block break-all text-base font-semibold">{a.file_name}</span>
-                    <span className="block text-sm text-muted-foreground">
-                      {a.case_code} · {formatBytes(a.size_bytes)}
+            <>
+              <ul className="divide-y rounded-xl border" aria-label="Attachments">
+                {draft.attachments.map((a, i) => {
+                  const on = docTicks[a.document_id] ?? a.suggested;
+                  const newCase = i === 0 || draft.attachments[i - 1]!.case_id !== a.case_id;
+                  return (
+                    <li key={a.document_id} data-attachment={a.file_name} className="px-4 py-2">
+                      {newCase ? <p className="pb-1 pt-2 text-sm font-bold text-text-secondary">{a.case_code}</p> : null}
+                      <div className="flex min-h-14 flex-wrap items-center gap-3">
+                        <input
+                          type="checkbox"
+                          className="size-6 shrink-0 cursor-pointer accent-[var(--color-primary)]"
+                          checked={on}
+                          onChange={(e) => setDocTicks((t) => ({ ...t, [a.document_id]: e.target.checked }))}
+                          aria-label={`Attach ${a.file_name}`}
+                        />
+                        <FileText className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+                        <span className="min-w-0 flex-1">
+                          <span className="block break-all text-base font-semibold">{a.file_name}</span>
+                          <span className="block text-sm text-muted-foreground">
+                            {a.category_name} · {formatBytes(a.size_bytes)}
+                          </span>
+                        </span>
+                        <Button variant="outline" onClick={() => void download(a.document_id)} aria-label={`Download ${a.file_name}`}>
+                          <Download /> Download
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              {(() => {
+                const ticked = draft.attachments.filter((a) => docTicks[a.document_id] ?? a.suggested);
+                const bytes = ticked.reduce((n, a) => n + a.size_bytes, 0);
+                return (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="flex-1 text-base text-text-secondary">
+                      {ticked.length} of {draft.attachments.length} ticked · {formatBytes(bytes)}
+                      {bytes > 25 * 1024 * 1024 ? ' — more than Gmail’s 25 MB limit; untick some files.' : ''}
                     </span>
-                  </span>
-                  <Button variant="outline" onClick={() => void download(a.document_id)} aria-label={`Download ${a.file_name}`}>
-                    <Download /> Download
-                  </Button>
-                </li>
-              ))}
-            </ul>
+                    <Button
+                      variant="outline"
+                      disabled={ticked.length === 0}
+                      onClick={() => {
+                        void (async () => {
+                          for (const a of ticked) await download(a.document_id);
+                        })();
+                      }}
+                    >
+                      <Download /> Download ticked files
+                    </Button>
+                  </div>
+                );
+              })()}
+            </>
           )}
         </CardContent>
       </Card>

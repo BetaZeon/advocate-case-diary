@@ -436,18 +436,22 @@ function pickTemplate(ctx: Ctx, templateId: unknown): EmailTemplate {
   return t;
 }
 
+const WS_CATEGORIES = new Set(['jawabdawa_draft', 'jawabdawa_signed']);
+
+/** All non-deleted documents of the cases; WS documents (suggested) first within each case, then newest first. */
 function attachmentsFor(ctx: Ctx, cases: EmailDraftCase[]): EmailDraftAttachment[] {
   const out: EmailDraftAttachment[] = [];
   for (const c of cases) {
-    const docs = ctx.db.all<Omit<EmailDraftAttachment, 'case_code'>>(
-      `SELECT d.id AS document_id, d.case_id, d.file_name, d.mime_type, d.size_bytes, cat.code AS category_code
+    const docs = ctx.db.all<Omit<EmailDraftAttachment, 'case_code' | 'suggested'>>(
+      `SELECT d.id AS document_id, d.case_id, d.file_name, d.mime_type, d.size_bytes, d.uploaded_at,
+              cat.code AS category_code, cat.name AS category_name
          FROM case_documents d JOIN document_categories cat ON cat.id = d.category_id
-        WHERE d.case_id = ? AND d.deleted_at IS NULL AND cat.code IN ('jawabdawa_draft', 'jawabdawa_signed')
+        WHERE d.case_id = ? AND d.deleted_at IS NULL
         ORDER BY d.uploaded_at DESC, d.id DESC`,
       [c.id],
     );
-    const pick = docs.find((d) => d.category_code === 'jawabdawa_draft') ?? docs.find((d) => d.category_code === 'jawabdawa_signed');
-    if (pick) out.push({ ...pick, case_code: c.case_code });
+    const rows = docs.map((d) => ({ ...d, case_code: c.case_code, suggested: WS_CATEGORIES.has(d.category_code) }));
+    out.push(...rows.filter((d) => d.suggested), ...rows.filter((d) => !d.suggested));
   }
   return out;
 }

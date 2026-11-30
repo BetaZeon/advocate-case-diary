@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useCmsClient } from '@cms/api';
 import { formatBytes, type EmailContact, type EmailDraft, type EmailDraftCase, type RecipientField } from '@cms/shared';
@@ -106,12 +106,25 @@ export default function ComposeReminderScreen() {
   const [picking, setPicking] = useState<RecipientField | null>(null);
   const [savingFiles, setSavingFiles] = useState(false);
   const [filesSavedFor, setFilesSavedFor] = useState<string | null>(null);
+  /** Documents ticked for attaching; starts with the suggested (WS) ones, kept across re-prepares when still present. */
+  const [chosenDocs, setChosenDocs] = useState<Set<string> | null>(null);
+  const seenDocs = useRef(new Set<string>());
+  const chosenRef = useRef(new Set<string>());
   const [opening, setOpening] = useState(false);
   const [opened, setOpened] = useState<{ reference: string; attached: boolean; attachments: number } | null>(null);
 
   const prepareAsync = prepare.mutateAsync;
   const apply = useCallback((d: EmailDraft, replaceText: boolean) => {
     setDraft(d);
+    // Newly seen documents start ticked when suggested (WS); documents seen before keep the user's choice.
+    const next = new Set<string>();
+    for (const a of d.attachments) {
+      const seen = seenDocs.current.has(a.document_id);
+      if (seen ? chosenRef.current.has(a.document_id) : a.suggested) next.add(a.document_id);
+      seenDocs.current.add(a.document_id);
+    }
+    chosenRef.current = next;
+    setChosenDocs(next);
     setSelected(d.cases.map((c) => c.id));
     if (replaceText) {
       setSubject(d.subject);
@@ -183,12 +196,23 @@ export default function ComposeReminderScreen() {
     void rebuild({ caseIds: next });
   };
 
+  const chosen = draft ? draft.attachments.filter((a) => chosenDocs?.has(a.document_id)) : [];
+  const chosenBytes = chosen.reduce((n, a) => n + a.size_bytes, 0);
+  const tooBig = chosenBytes > 25 * 1024 * 1024;
+  const toggleDoc = (id: string) => {
+    const next = new Set(chosenRef.current);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    chosenRef.current = next;
+    setChosenDocs(next);
+  };
+
   const saveFiles = async () => {
-    if (!draft?.attachments.length) return false;
+    if (!chosen.length) return false;
     setSavingFiles(true);
     try {
-      const r = await saveWsFilesToFolder(client, draft.attachments);
-      setFilesSavedFor(draft.attachments.map((a) => a.document_id).join(','));
+      const r = await saveWsFilesToFolder(client, chosen);
+      setFilesSavedFor(chosen.map((a) => a.document_id).join(','));
       showDialog('WS files saved', `${r.saved} file${r.saved === 1 ? '' : 's'} saved in “${r.folderName}”. ${ATTACH_HOW}`, [{ text: 'OK' }], { icon: 'checkmark-circle-outline' });
       return true;
     } catch (e) {
@@ -201,11 +225,20 @@ export default function ComposeReminderScreen() {
 
   const openInGmail = async () => {
     if (!draft || !canOpenEmail(recipients) || !subject.trim()) return;
-    const attachmentKey = draft.attachments.map((a) => a.document_id).join(',');
-    if (draft.attachments.length > 0 && filesSavedFor !== attachmentKey && !(await canAttachAutomatically())) {
+    const attachmentKey = chosen.map((a) => a.document_id).join(',');
+    if (tooBig) {
+      const go = await confirmDialog({
+        title: 'Files are too large for Gmail',
+        message: `The ticked files add up to ${formatBytes(chosenBytes)}. Gmail accepts about 25 MB per email. Untick some files, or send them in two emails.`,
+        confirmText: 'Open Gmail anyway',
+        cancelText: 'Change files',
+      });
+      if (!go) return;
+    }
+    if (chosen.length > 0 && filesSavedFor !== attachmentKey && !(await canAttachAutomatically())) {
       const saveFirst = await confirmDialog({
         title: 'Save the WS files first?',
-        message: `Gmail cannot pick up the ${draft.attachments.length} WS file${draft.attachments.length === 1 ? '' : 's'} by itself. Save them to Downloads now, then attach them in Gmail with 📎 Attach → Downloads.`,
+        message: `Gmail cannot pick up the ${chosen.length} file${chosen.length === 1 ? '' : 's'} by itself. Save them to Downloads now, then attach them in Gmail with 📎 Attach → Downloads.`,
         confirmText: 'Save files first',
         cancelText: 'Open Gmail without files',
       });
@@ -224,7 +257,7 @@ export default function ComposeReminderScreen() {
         to: recipients.to,
         cc: recipients.cc,
         bcc: recipients.bcc,
-        attachmentCount: draft.attachments.length,
+        attachmentCount: chosen.length,
       });
     } catch (e) {
       setOpening(false);
@@ -232,8 +265,8 @@ export default function ComposeReminderScreen() {
       return;
     }
     try {
-      const r = await openEmail({ ...recipients, subject: subject.trim(), body, attachmentIds: draft.attachments.map((a) => a.document_id) });
-      setOpened({ reference, attached: r.attached, attachments: draft.attachments.length });
+      const r = await openEmail({ ...recipients, subject: subject.trim(), body, attachmentIds: chosen.map((a) => a.document_id) });
+      setOpened({ reference, attached: r.attached, attachments: chosen.length });
     } catch (e) {
       showDialog('Could not open Gmail', errorMessage(e));
     } finally {
@@ -281,7 +314,7 @@ export default function ComposeReminderScreen() {
           <View style={{ gap: spacing.md, marginTop: spacing.xl }}>
             <Button title="Done" icon="checkmark" fullWidth onPress={() => router.back()} />
             <Button title="Find replies in Gmail" icon="search-outline" variant="secondary" fullWidth onPress={() => void findReplies(opened.reference)} />
-            <Button title="Open the email again" icon="open-outline" variant="ghost" fullWidth onPress={() => void openEmail({ ...recipients, subject: subject.trim(), body, attachmentIds: draft?.attachments.map((a) => a.document_id) }).catch((e) => showDialog('Could not open Gmail', errorMessage(e)))} />
+            <Button title="Open the email again" icon="open-outline" variant="ghost" fullWidth onPress={() => void openEmail({ ...recipients, subject: subject.trim(), body, attachmentIds: chosen.map((a) => a.document_id) }).catch((e) => showDialog('Could not open Gmail', errorMessage(e)))} />
           </View>
         </ScrollView>
       </Screen>
@@ -374,25 +407,47 @@ export default function ComposeReminderScreen() {
           </Card>
 
           {/* ------------------------------------------------ attachments */}
-          <SectionTitle title="WS files" subtitle={draft.attachments.length ? `${draft.attachments.length} file${draft.attachments.length === 1 ? '' : 's'} to attach` : undefined} />
-          <Card style={{ gap: spacing.md }}>
+          <SectionTitle
+            title="Files to attach"
+            subtitle={draft.attachments.length ? `${chosen.length} of ${draft.attachments.length} ticked · ${formatBytes(chosenBytes)}` : undefined}
+          />
+          <Card>
             {draft.attachments.length === 0 ? (
-              <Text style={styles.para}>No WS file is saved in these cases. To attach one, add it in the case’s Documents first.</Text>
+              <Text style={styles.para}>These cases have no documents yet. To attach the WS, add it in the case’s Documents first.</Text>
             ) : (
               <>
-                {draft.attachments.map((a) => (
-                  <View key={a.document_id} style={styles.fileRow}>
-                    <Ionicons name="document-attach-outline" size={24} color={colors.primary} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.fileName}>{a.file_name}</Text>
-                      <Text style={styles.caseMeta}>
-                        {a.case_code} · {formatBytes(a.size_bytes)}
-                      </Text>
+                <Text style={styles.para}>WS documents are ticked. Tick any other document you want to send.</Text>
+                {draft.attachments.map((a, i) => {
+                  const on = chosenDocs?.has(a.document_id) ?? false;
+                  const newCase = i === 0 || draft.attachments[i - 1]!.case_id !== a.case_id;
+                  return (
+                    <View key={a.document_id}>
+                      {newCase ? <Text style={styles.fileCase}>{a.case_code}</Text> : null}
+                      <Pressable
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: on }}
+                        accessibilityLabel={`${a.file_name}, ${a.category_name}, ${formatBytes(a.size_bytes)}`}
+                        onPress={() => toggleDoc(a.document_id)}
+                        style={({ pressed }) => [styles.fileRow, pressed && { backgroundColor: colors.neutralBg }]}
+                      >
+                        <Ionicons name={on ? 'checkbox' : 'square-outline'} size={28} color={on ? colors.primary : colors.textMuted} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.fileName}>{a.file_name}</Text>
+                          <Text style={styles.caseMeta}>
+                            {a.category_name} · {formatBytes(a.size_bytes)}
+                          </Text>
+                        </View>
+                      </Pressable>
                     </View>
-                  </View>
-                ))}
-                <Text style={styles.para}>These files will be attached automatically when Gmail opens. If no email app can take attachments, save them to Downloads and attach them in Gmail.</Text>
-                <Button title="Save WS files to Downloads" icon="download-outline" variant="secondary" fullWidth onPress={() => void saveFiles()} loading={savingFiles} />
+                  );
+                })}
+                {tooBig ? (
+                  <Notice tone="warning" icon="alert-circle-outline" title="Too large for one email" message={`${formatBytes(chosenBytes)} ticked. Gmail accepts about 25 MB per email.`} />
+                ) : null}
+                <Text style={styles.para}>Ticked files are attached automatically when Gmail opens.</Text>
+                {chosen.length ? (
+                  <Button title="Save ticked files to Downloads" icon="download-outline" variant="secondary" fullWidth onPress={() => void saveFiles()} loading={savingFiles} />
+                ) : null}
               </>
             )}
           </Card>
@@ -464,6 +519,7 @@ const styles = StyleSheet.create({
   updating: { fontSize: font.caption, color: colors.textMuted, marginTop: spacing.sm },
   body: { minHeight: 260 },
   fileRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  fileCase: { fontSize: font.caption, fontWeight: '700', color: colors.textSecondary, marginTop: spacing.sm },
   fileName: { fontSize: font.body, fontWeight: '600', color: colors.text },
   footer: { padding: spacing.lg, paddingTop: spacing.md, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border, gap: spacing.xs },
   footerHint: { fontSize: font.caption, color: colors.textSecondary, textAlign: 'center' },

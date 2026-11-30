@@ -240,10 +240,12 @@ describe('jawabdawa pending reminders', () => {
     await e.create_email_contact({ input: { email: 'legal@alpha.com', default_field: 'bcc' } }); // global dup of a To address
     await e.create_email_contact({ input: { company_id: b, email: 'b@beta.com', default_field: 'to' } });
 
-    // attachments: latest non-deleted draft, else signed
+    // attachments: every non-deleted document of the cases; WS documents suggested and listed first
     const up = async (caseId: string, code: string, name: string) =>
       e.addDocumentFromBytes({ case_id: caseId, category_id: catId(code), file_name: name, bytes: new TextEncoder().encode(name) });
-    await up(old.id, 'jawabdawa_draft', 'draft-1.docx');
+    const d1 = await up(old.id, 'jawabdawa_draft', 'draft-1.docx');
+    env.advance(1000);
+    const fir = await up(old.id, 'fir', 'fir.png');
     env.advance(1000);
     const d2 = await up(old.id, 'jawabdawa_draft', 'draft-2.docx');
     env.advance(1000);
@@ -264,10 +266,14 @@ describe('jawabdawa pending reminders', () => {
     expect(draft.body).toContain(`Please keep the reference ${draft.reference} in your reply.`);
     expect(draft.body.endsWith('Regards,\nAdv. Akash\n+91 98765 43210')).toBe(true);
     expect(draft.body).not.toMatch(/\{[a-z_]+\}/);
-    expect(draft.attachments.map((x) => [x.document_id, x.case_code, x.category_code])).toEqual([
-      [d2.document_id, old.code, 'jawabdawa_draft'],
-      [s1.document_id, recent.code, 'jawabdawa_signed'],
+    expect(draft.attachments.map((x) => [x.document_id, x.case_code, x.category_code, x.suggested])).toEqual([
+      [d2.document_id, old.code, 'jawabdawa_draft', true],
+      [d1.document_id, old.code, 'jawabdawa_draft', true],
+      [fir.document_id, old.code, 'fir', false],
+      [s1.document_id, recent.code, 'jawabdawa_signed', true],
     ]);
+    expect(draft.attachments[0]).toMatchObject({ category_name: 'Jawabdawa – Draft', file_name: 'draft-2.docx' });
+    expect(draft.attachments.every((x) => typeof x.uploaded_at === 'string')).toBe(true);
     expect(draft.recipients).toEqual({ to: ['legal@alpha.com'], cc: ['desk@alpha.com'], bcc: ['office@me.in'] });
     expect(draft.cases[0]).toMatchObject({ reminder_count: 0, last_reminder_at: null, last_reference: null, days_pending: 49, claimant_name: 'Lakshmi Devi' });
     // fresh reference per draft; nothing written

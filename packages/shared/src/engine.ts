@@ -343,7 +343,11 @@ export interface EmailDraftAttachment {
   file_name: string;
   mime_type: string;
   size_bytes: number;
-  category_code: string; // 'jawabdawa_draft' | 'jawabdawa_signed'
+  category_code: string;
+  category_name: string;
+  uploaded_at: Timestamp;
+  /** True for WS documents ('jawabdawa_draft' / 'jawabdawa_signed'): ticked by default when composing. */
+  suggested: boolean;
 }
 export interface EmailDraft {
   reference: string; // fresh per draft: 'WS-' + 5 chars of Crockford base32, e.g. WS-7K3QD
@@ -352,6 +356,8 @@ export interface EmailDraft {
   subject: string;
   body: string;
   cases: EmailDraftCase[];
+  /** Every non-deleted document of the selected cases (by case, WS documents first, then newest first). The UI ticks
+   *  the `suggested` ones by default and lets the user add or remove any. */
   attachments: EmailDraftAttachment[];
   recipients: { to: string[]; cc: string[]; bcc: string[] };
 }
