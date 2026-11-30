@@ -106,4 +106,35 @@ describe('http + real engine', () => {
     const h = await handler.handle(req('GET', '/api/health'));
     expect(data(h).advocate).toBe('Adv. Integration');
   });
+
+  it('email reminder methods are reachable over /api/call', async () => {
+    const call = async (m: string, body: unknown) => {
+      const r = await handler.handle(req('POST', `/api/call/${m}`, { body }));
+      expect(r.status, `${m}: ${r.bodyText}`).toBe(200);
+      return data(r);
+    };
+    const pending = await call('list_jawabdawa_pending_by_company', {});
+    expect(pending.length).toBeGreaterThan(0);
+    const companyId = pending[0].company_id as string;
+    const contact = await call('create_email_contact', { input: { company_id: companyId, email: 'Http@Example.com', default_field: 'cc' } });
+    expect(contact.email).toBe('http@example.com');
+    await call('update_email_contact', { id: contact.id, patch: { name: 'Via HTTP' } });
+    expect((await call('list_email_contacts', { company_id: companyId })).some((c: { id: string }) => c.id === contact.id)).toBe(true);
+    const tpl = await call('create_email_template', { input: { name: 'HTTP', purpose: 'jawabdawa_pending', subject: 'S {reference}', body: 'B' } });
+    await call('update_email_template', { id: tpl.id, patch: { is_default: true } });
+    expect((await call('list_email_templates', {}))[0].id).toBe(tpl.id);
+    const draft = await call('prepare_jawabdawa_reminder', { company_id: companyId });
+    expect(draft.template.id).toBe(tpl.id);
+    expect(draft.recipients.cc).toContain('http@example.com');
+    expect(await call('log_email_prepared', {
+      case_ids: draft.cases.map((c: { id: string }) => c.id), reference: draft.reference, subject: draft.subject, template_name: draft.template.name,
+      to: draft.recipients.to, cc: draft.recipients.cc, bcc: draft.recipients.bcc, attachment_count: draft.attachments.length,
+    })).toBeNull();
+    const act = await call('get_activity', { case_id: draft.cases[0].id });
+    expect(act[0].event_type).toBe('email_prepared');
+    await call('delete_email_template', { id: tpl.id });
+    await call('delete_email_contact', { id: contact.id });
+    const bad = await handler.handle(req('POST', '/api/call/create_email_contact', { body: { input: { email: 'x' } } }));
+    expect(bad.status).toBe(400);
+  });
 });

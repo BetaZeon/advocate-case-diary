@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, type ComponentProps } from 'react';
+import { useEffect, type ComponentProps, type ReactNode } from 'react';
 import { Controller, useForm, type Resolver } from 'react-hook-form';
 import { KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 import { useCreateCompany, useUpdateCompany } from '@cms/api';
@@ -25,7 +25,8 @@ const resolver: Resolver<Values> = async (values) => {
   return { values: {}, errors };
 };
 
-export function CompanyForm({ company }: { company?: Company }) {
+/** `extra` is shown after the Contact card (e.g. the company's email contacts on the company page). */
+export function CompanyForm({ company, extra }: { company?: Company; extra?: ReactNode }) {
   const create = useCreateCompany();
   const update = useUpdateCompany();
   const defaults: Values = Object.fromEntries(KEYS.map((k) => [k, (company?.[k] as string | null | undefined) ?? ''])) as Values;
@@ -72,6 +73,7 @@ export function CompanyForm({ company }: { company?: Company }) {
           {field('contact_number', 'Phone number (optional)', { keyboardType: 'phone-pad' })}
           {field('email', 'Email (optional)', { keyboardType: 'email-address', autoCapitalize: 'none' })}
         </Card>
+        {extra}
         <SectionTitle title="Address and notes" />
         <Card>
           {field('address', 'Address (optional)', { multiline: true })}

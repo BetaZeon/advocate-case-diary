@@ -118,6 +118,30 @@ export interface EngineContract extends RpcMethods {
   get_profile: { args: Record<string, never>; returns: Profile };
   update_profile: { args: { full_name?: string | null; email?: string | null; phone?: string | null }; returns: Profile };
 
+  // ---- email (reminders opened in Gmail; the app never sends mail itself)
+  list_email_contacts: { args: { company_id?: UUID | null; include_global?: boolean }; returns: EmailContact[] }; // company_id given: that company's contacts (+ global ones when include_global); omitted: all; null: only global. Sorted by name/email.
+  create_email_contact: { args: { input: EmailContactInput }; returns: EmailContact }; // VALIDATION 'Enter a valid email address.'; DUPLICATE 'This email is already saved for this company.' (case-insensitive, per scope)
+  update_email_contact: { args: { id: UUID; patch: Partial<EmailContactInput> }; returns: EmailContact };
+  delete_email_contact: { args: { id: UUID }; returns: null };
+  list_email_templates: { args: { purpose?: EmailTemplatePurpose }; returns: EmailTemplate[] }; // default first, then name
+  create_email_template: { args: { input: EmailTemplateInput }; returns: EmailTemplate };
+  update_email_template: { args: { id: UUID; patch: Partial<EmailTemplateInput> }; returns: EmailTemplate };
+  delete_email_template: { args: { id: UUID }; returns: null }; // VALIDATION 'Keep at least one template.' for the last one of a purpose
+  /** Companies that have Jawabdawa Pending cases (WS sent, signed copy awaited), most cases first. */
+  list_jawabdawa_pending_by_company: { args: Record<string, never>; returns: JawabdawaPendingCompany[] };
+  /**
+   * Builds a reminder for one company's Jawabdawa Pending cases: rendered subject/body (template placeholders filled),
+   * the cases, the WS documents to attach (latest non-deleted 'jawabdawa_draft' per case, else latest 'jawabdawa_signed'),
+   * and suggested recipients from the contacts' default_field (company contacts + global contacts).
+   * case_ids defaults to all of the company's Jawabdawa Pending cases; each must be one (VALIDATION otherwise).
+   */
+  prepare_jawabdawa_reminder: { args: { company_id: UUID; template_id?: UUID; case_ids?: UUID[] }; returns: EmailDraft };
+  /** Records "Reminder email prepared" in each case's history (event 'email_prepared'; metadata keeps reference + recipients). */
+  log_email_prepared: {
+    args: { case_ids: UUID[]; reference: string; subject: string; template_name: string; to: string[]; cc: string[]; bcc: string[]; attachment_count: number };
+    returns: null;
+  };
+
   // ---- sync
   /** Monotonic counter bumped on every committed write. Web portal long-polls it to refresh. */
   get_change_version: { args: Record<string, never>; returns: number };
@@ -167,6 +191,9 @@ export const HTTP_ALLOWED_METHODS = [
   'get_settings', 'update_settings', 'get_profile', 'update_profile',
   'get_change_version',
   'get_backup_status',
+  'list_email_contacts', 'create_email_contact', 'update_email_contact', 'delete_email_contact',
+  'list_email_templates', 'create_email_template', 'update_email_template', 'delete_email_template',
+  'list_jawabdawa_pending_by_company', 'prepare_jawabdawa_reminder', 'log_email_prepared',
 ] as const satisfies readonly EngineMethodName[];
 
 /** Same codes as the Supabase build plus local ones. */
@@ -229,4 +256,102 @@ export interface UploadResult {
   storage_path: string; // file key inside the engine FileStore: `${case_id}/${uuid}-${safe_file_name}`
   mime_type: string;
   size_bytes: number;
+}
+
+// ---------------------------------------------------------------- email
+
+export type RecipientField = 'to' | 'cc' | 'bcc';
+
+/** A saved email address: a company contact (company_id set) or one of the advocate's own regulars (company_id null). */
+export interface EmailContact {
+  id: UUID;
+  company_id: UUID | null;
+  name: string | null;
+  email: string; // stored trimmed + lower-cased
+  designation: string | null; // e.g. "Claims Manager", "Panel advocate desk", "My office"
+  default_field: RecipientField | null; // pre-selected as To / CC / BCC when composing; null = not pre-selected
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+export interface EmailContactInput {
+  company_id?: UUID | null;
+  name?: string | null;
+  email: string;
+  designation?: string | null;
+  default_field?: RecipientField | null;
+}
+
+export const EMAIL_TEMPLATE_PURPOSES = ['jawabdawa_pending'] as const;
+export type EmailTemplatePurpose = (typeof EMAIL_TEMPLATE_PURPOSES)[number];
+
+export interface EmailTemplate {
+  id: UUID;
+  name: string;
+  purpose: EmailTemplatePurpose;
+  subject: string;
+  body: string; // plain text with {placeholders}
+  is_default: boolean; // the one pre-selected for its purpose
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+export interface EmailTemplateInput {
+  name: string;
+  purpose: EmailTemplatePurpose;
+  subject: string;
+  body: string;
+  is_default?: boolean;
+}
+
+/** Placeholders usable in subject and body; unknown {words} are left as typed. */
+export const EMAIL_PLACEHOLDERS = {
+  '{company_name}': 'Insurance company name',
+  '{case_count}': 'Number of cases in the email',
+  '{cases_table}': 'Numbered list of the cases (case no., parties, claim no., sent date, days waiting)',
+  '{advocate_name}': 'Your name (Settings → Your details)',
+  '{advocate_phone}': 'Your phone number',
+  '{advocate_email}': 'Your email address',
+  '{today}': "Today's date, e.g. 01 Dec 2026",
+  '{reference}': 'Reference code of this email, e.g. WS-7K3QD (put it in the subject so replies can be found)',
+} as const;
+
+export interface JawabdawaPendingCompany {
+  company_id: UUID;
+  company_name: string;
+  case_count: number;
+  oldest_days_pending: number; // days since the WS was sent, for the oldest case
+  contact_count: number; // saved contacts of this company
+  last_reminder_at: Timestamp | null; // latest email_prepared for any of these cases
+}
+
+export interface EmailDraftCase {
+  id: UUID;
+  case_code: string;
+  case_number: string | null;
+  case_title: string;
+  claimant_name: string;
+  claim_number: string | null;
+  sent_at: Timestamp | null; // jawabdawa sent to company
+  days_pending: number | null;
+  reminder_count: number; // email_prepared events since the WS was sent
+  last_reminder_at: Timestamp | null;
+  last_reference: string | null;
+}
+export interface EmailDraftAttachment {
+  document_id: UUID;
+  case_id: UUID;
+  case_code: string;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number;
+  category_code: string; // 'jawabdawa_draft' | 'jawabdawa_signed'
+}
+export interface EmailDraft {
+  reference: string; // fresh per draft: 'WS-' + 5 chars of Crockford base32, e.g. WS-7K3QD
+  company: { id: UUID; name: string };
+  template: { id: UUID; name: string };
+  subject: string;
+  body: string;
+  cases: EmailDraftCase[];
+  attachments: EmailDraftAttachment[];
+  recipients: { to: string[]; cc: string[]; bcc: string[] };
 }

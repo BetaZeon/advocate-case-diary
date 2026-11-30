@@ -2,7 +2,7 @@
 import { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, ChevronDown, Clock, FileText, History, Info, Pencil } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Clock, FileText, History, Info, Mail, Pencil } from 'lucide-react';
 import { ACTION_LABELS, LABELS, availableActions, formatDateTime, type CaseAction } from '@cms/shared';
 import type { CaseDetail } from '@cms/api';
 import { useCase } from '@cms/api';
@@ -18,7 +18,7 @@ import { useClientValue } from '@/lib/use-client-value';
 import { CaseDocuments } from '@/components/app/case-documents';
 import { CaseActivityTimeline } from '@/components/app/case-activity';
 import { EmptyState } from '@/components/app/states';
-import { caseEditHref, caseHref, type CaseTab } from '@/lib/routes';
+import { caseEditHref, caseHref, emailComposeHref, type CaseTab } from '@/lib/routes';
 
 const TABS = ['overview', 'documents', 'activity'] as const;
 /** Less common / hard-to-undo actions live under "More options". */
@@ -103,6 +103,7 @@ function CaseDetailInner({ id }: { id: string }) {
   const secondary = actions.filter((a) => a !== next && !MORE.has(a));
   const more = actions.filter((a) => MORE.has(a));
   const stage = stageText(c, now);
+  const jawabdawaPending = c.lifecycle === 'allocated' && c.jawabdawa.stage === 'sent_to_company';
 
   return (
     <div className="flex flex-col gap-5">
@@ -179,7 +180,7 @@ function CaseDetailInner({ id }: { id: string }) {
             </div>
           </dl>
 
-          {actions.length > 0 ? (
+          {actions.length > 0 || jawabdawaPending ? (
             <div className="flex flex-wrap items-center gap-3 border-t pt-5" role="group" aria-label="Case actions">
               {next ? (
                 <Button size="lg" onClick={() => setAction(next)}>
@@ -191,6 +192,13 @@ function CaseDetailInner({ id }: { id: string }) {
                   {BUTTON_LABELS[a] ?? ACTION_LABELS[a]}
                 </Button>
               ))}
+              {jawabdawaPending ? (
+                <Button asChild variant="outline">
+                  <Link href={emailComposeHref(c.company.id, [c.id])}>
+                    <Mail /> Email reminder for this case
+                  </Link>
+                </Button>
+              ) : null}
               {more.length > 0 ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>

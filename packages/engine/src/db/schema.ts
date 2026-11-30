@@ -5,6 +5,7 @@
  */
 import {
   ACTIVITY_EVENT,
+  EMAIL_TEMPLATE_PURPOSES,
   ARCHIVE_REASON,
   CASE_LIFECYCLE,
   CLOSE_REASON,
@@ -18,8 +19,9 @@ import {
   VAKALATNAMA_STATUS,
 } from '@cms/shared';
 import type { SqlDriver } from '../types';
+import { randomUuid } from '../core/util';
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 const inList = (values: readonly string[]) => values.map((v) => `'${v}'`).join(', ');
 
@@ -229,6 +231,121 @@ export function addPairedDeviceColumns(db: SqlDriver): void {
   for (const c of PAIRED_DEVICES_V2_COLUMNS) if (!have.has(c.name)) db.exec(`ALTER TABLE paired_devices ADD COLUMN ${c.ddl}`);
 }
 
+/** v3: email reminders (contacts + templates). */
+export const SCHEMA_V3 = `
+CREATE TABLE IF NOT EXISTS email_contacts (
+  id             TEXT PRIMARY KEY,
+  owner_id       TEXT NOT NULL,
+  company_id     TEXT REFERENCES companies (id) ON DELETE CASCADE,
+  name           TEXT,
+  email          TEXT NOT NULL CHECK (length(email) BETWEEN 3 AND 254),
+  designation    TEXT,
+  default_field  TEXT CHECK (default_field IS NULL OR default_field IN ('to', 'cc', 'bcc')),
+  created_at     TEXT NOT NULL,
+  updated_at     TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS email_contacts_scope_email_uniq ON email_contacts (coalesce(company_id, ''), lower(email));
+CREATE INDEX IF NOT EXISTS email_contacts_company_idx ON email_contacts (company_id);
+
+CREATE TABLE IF NOT EXISTS email_templates (
+  id          TEXT PRIMARY KEY,
+  owner_id    TEXT NOT NULL,
+  name        TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 100),
+  purpose     TEXT NOT NULL CHECK (purpose IN (${inList(EMAIL_TEMPLATE_PURPOSES)})),
+  subject     TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  is_default  INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS email_templates_purpose_idx ON email_templates (purpose);
+`;
+
+/** Fixed id of the seeded default reminder template. */
+export const DEFAULT_EMAIL_TEMPLATE_ID = '00000000-0000-4000-8002-000000000001';
+export const DEFAULT_JAWABDAWA_TEMPLATE = {
+  name: 'Signed WS reminder',
+  purpose: 'jawabdawa_pending',
+  subject: 'Reminder: signed Written Statement pending \u2013 {company_name} \u2013 {case_count} case(s) [Ref {reference}]',
+  body:
+    'Dear Sir/Madam,\n\nThe Written Statements (Jawabdawa) in the following MACT case(s) were sent to you for signature. ' +
+    'The signed copies have not been received yet:\n\n{cases_table}\n\n' +
+    'Kindly return the signed Written Statement(s) at the earliest so that they can be filed before the Tribunal in time. ' +
+    'The drafts sent earlier are attached for ready reference.\n\nPlease keep the reference {reference} in your reply.\n\n' +
+    'Regards,\n{advocate_name}\n{advocate_phone}',
+} as const;
+
+/** case_activity DDL (named table) with the CHECK listing every current ACTIVITY_EVENT. */
+function caseActivityDdl(table: string): string {
+  return `CREATE TABLE ${table} (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id     TEXT NOT NULL,
+  case_id      TEXT NOT NULL REFERENCES cases (id) ON DELETE CASCADE,
+  event_type   TEXT NOT NULL CHECK (event_type IN (${inList(ACTIVITY_EVENT)})),
+  description  TEXT NOT NULL,
+  metadata     TEXT NOT NULL DEFAULT '{}',
+  occurred_at  TEXT NOT NULL
+)`;
+}
+
+/**
+ * SQLite cannot ALTER a CHECK: when case_activity's CHECK misses an ACTIVITY_EVENT value, rebuild the table (copy rows
+ * with their ids, drop, rename, recreate the index). case_activity is only a child table (nothing references it), so
+ * this is safe with foreign_keys ON and inside the migration transaction.
+ */
+export function rebuildCaseActivityIfNeeded(db: SqlDriver): boolean {
+  const row = db.get<{ sql: string }>(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'case_activity'`);
+  if (!row) return false;
+  if (ACTIVITY_EVENT.every((e) => row.sql.includes(`'${e}'`))) return false;
+  db.exec(`DROP TABLE IF EXISTS case_activity_v3`);
+  db.exec(caseActivityDdl('case_activity_v3'));
+  db.exec(
+    `INSERT INTO case_activity_v3 (id, owner_id, case_id, event_type, description, metadata, occurred_at)
+     SELECT id, owner_id, case_id, event_type, description, metadata, occurred_at FROM case_activity`,
+  );
+  db.exec(`DROP TABLE case_activity`);
+  db.exec(`ALTER TABLE case_activity_v3 RENAME TO case_activity`);
+  db.exec(`CREATE INDEX IF NOT EXISTS case_activity_case_idx ON case_activity (case_id, occurred_at DESC)`);
+  return true;
+}
+
+/** v3 data step: tables, default template, companies.email → email_contacts ('to'). Idempotent. */
+function migrateV3(db: SqlDriver, now: string, uuid: () => string): void {
+  db.exec(SCHEMA_V3);
+  rebuildCaseActivityIfNeeded(db);
+  const t = DEFAULT_JAWABDAWA_TEMPLATE;
+  const has = db.get<{ n: number }>(`SELECT count(*) AS n FROM email_templates WHERE purpose = ?`, [t.purpose])?.n ?? 0;
+  if (has === 0) {
+    db.run(
+      `INSERT OR IGNORE INTO email_templates (id, owner_id, name, purpose, subject, body, is_default, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+      [DEFAULT_EMAIL_TEMPLATE_ID, LOCAL_OWNER_ID, t.name, t.purpose, t.subject, t.body, now, now],
+    );
+  }
+  const hasCompanies = db.get(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'companies'`);
+  const companies = !hasCompanies ? [] : db.all<{ id: string; owner_id: string; email: string | null; contact_person: string | null }>(
+    `SELECT id, owner_id, email, contact_person FROM companies WHERE email IS NOT NULL AND trim(email) <> ''`,
+  );
+  for (const c of companies) {
+    // companies.email is free text: it may hold several addresses separated by , ; or spaces.
+    const emails = (c.email ?? '')
+      .split(/[\s,;]+/)
+      .map((e) => e.trim().toLowerCase())
+      .filter((e) => EMAIL_RE.test(e));
+    const name = c.contact_person && c.contact_person.trim() !== '' ? c.contact_person.trim() : null;
+    emails.forEach((email, i) => {
+      db.run(
+        `INSERT OR IGNORE INTO email_contacts (id, owner_id, company_id, name, email, designation, default_field, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, NULL, 'to', ?, ?)`,
+        [uuid(), c.owner_id || LOCAL_OWNER_ID, c.id, i === 0 ? name : null, email, now, now],
+      );
+    });
+  }
+}
+
+/** Email address check used by the engine (pragmatic: local@domain.tld, no spaces). */
+export const EMAIL_RE = /^[^\s@,;<>()"]+@[^\s@,;<>()"]+\.[^\s@,;<>()".]{2,}$/;
+
 function pragma(db: SqlDriver, sql: string): void {
   try {
     db.exec(sql);
@@ -238,7 +355,7 @@ function pragma(db: SqlDriver, sql: string): void {
 }
 
 /** Creates or upgrades the schema (idempotent, tracked with PRAGMA user_version) and seeds the default rows. */
-export function migrate(db: SqlDriver, opts: { now?: () => Date } = {}): void {
+export function migrate(db: SqlDriver, opts: { now?: () => Date; uuid?: () => string } = {}): void {
   pragma(db, 'PRAGMA foreign_keys = ON');
   const row = db.get<{ user_version: number }>('PRAGMA user_version');
   const version = Number(row?.user_version ?? 0);
@@ -273,6 +390,7 @@ export function migrate(db: SqlDriver, opts: { now?: () => Date } = {}): void {
       });
     }
     if (version < 2) addPairedDeviceColumns(db);
+    if (version < 3) migrateV3(db, now, opts.uuid ?? randomUuid);
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   });
 }

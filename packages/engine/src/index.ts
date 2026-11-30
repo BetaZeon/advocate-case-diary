@@ -1,6 +1,6 @@
 export * from './types';
 export { createEngine, ENGINE_METHOD_NAMES } from './core/engine';
-export { migrate, SCHEMA_VERSION, systemCategoryId } from './db/schema';
+export { DEFAULT_EMAIL_TEMPLATE_ID, migrate, SCHEMA_VERSION, systemCategoryId } from './db/schema';
 export { seedDemo, countDemoData, removeDemoData, type SeedDemoOptions, type DemoDataSummary } from './seed/demo';
 export {
   IST_OFFSET_MINUTES,

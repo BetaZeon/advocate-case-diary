@@ -5,6 +5,7 @@ import { useCompany, useCompanyCaseCount, useDeleteCompany, useSetCompanyStatus 
 import { Screen } from '@/components/Screen';
 import { Button, Chip, ErrorState, LoadingView } from '@/components/ui';
 import { CompanyForm } from '@/features/companies/CompanyForm';
+import { CompanyEmailContacts } from '@/features/email/CompanyEmailContacts';
 import { errorMessage } from '@/lib/errors';
 import { colors, font, spacing } from '@/theme';
 
@@ -73,7 +74,7 @@ export default function CompanyScreen() {
           ) : null}
         </View>
       </View>
-      <CompanyForm company={c} />
+      <CompanyForm company={c} extra={<CompanyEmailContacts companyId={c.id} companyName={c.name} />} />
     </Screen>
   );
 }

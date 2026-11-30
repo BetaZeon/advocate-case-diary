@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { memo, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useDashboard } from '@cms/api';
@@ -8,7 +8,7 @@ import { BottomSheet } from '@/components/BottomSheet';
 import { CaseList } from '@/components/CaseList';
 import { Screen } from '@/components/Screen';
 import { SearchBar } from '@/components/SearchBar';
-import type { IconName } from '@/components/ui';
+import { Button, type IconName } from '@/components/ui';
 import { useDebounced } from '@/lib/useDebounced';
 import { colors, font, lineHeight, radius, spacing, touch } from '@/theme';
 
@@ -96,6 +96,17 @@ export default function QueuesScreen() {
           <Ionicons name="chevron-down" size={22} color={colors.primary} />
         </Pressable>
         <Text style={styles.desc}>{QUEUE_DESCRIPTIONS[queue]}</Text>
+        {queue === 'jawabdawa_pending' ? (
+          <Button
+            title="Email reminders"
+            icon="mail-outline"
+            variant="secondary"
+            fullWidth
+            onPress={() => router.push('/email')}
+            accessibilityHint="Write emails asking companies to send back the signed WS"
+            style={{ marginTop: spacing.sm }}
+          />
+        ) : null}
       </View>
       <SearchBar value={search} onChange={setSearch} label="Search this list" placeholder="Name, case no., claim no., vehicle…" />
       <CaseList

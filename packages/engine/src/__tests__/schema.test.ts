@@ -52,7 +52,7 @@ describe('schema / migrate', () => {
   it('exposes every EngineContract method', () => {
     env = makeEnv();
     for (const m of ENGINE_METHOD_NAMES) expect(typeof (env.engine as unknown as Record<string, unknown>)[m]).toBe('function');
-    expect(ENGINE_METHOD_NAMES.length).toBe(42);
+    expect(ENGINE_METHOD_NAMES.length).toBe(53);
     for (const m of HTTP_ALLOWED_METHODS) expect(ENGINE_METHOD_NAMES).toContain(m);
   });
 });

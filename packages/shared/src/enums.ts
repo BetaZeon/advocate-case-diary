@@ -54,6 +54,7 @@ export const ACTIVITY_EVENT = [
   'document_updated',
   'document_deleted',
   'document_restored',
+  'email_prepared',
 ] as const;
 export type ActivityEvent = (typeof ACTIVITY_EVENT)[number];
 

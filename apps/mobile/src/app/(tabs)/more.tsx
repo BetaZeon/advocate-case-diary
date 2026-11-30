@@ -56,6 +56,9 @@ export default function MoreScreen() {
         <SectionTitle title="Your work" />
         <ListGroup>
           <ListRow icon="business-outline" label="Companies" description="Insurance companies that give you cases." onPress={go('/companies')} />
+          <ListRow icon="mail-outline" label="Email reminders" description="Ask companies to send back the signed WS." onPress={go('/email')} />
+          <ListRow icon="people-outline" label="My contacts" description="Your own regular email addresses." onPress={go('/email/contacts')} />
+          <ListRow icon="document-text-outline" label="Email templates" description="The wording of reminder emails." onPress={go('/email/templates')} />
           <ListRow icon="bar-chart-outline" label="Reports" description="Download lists of your cases as Excel or PDF." onPress={go('/reports')} />
           <ListRow icon="archive-outline" label="Archived and closed" description="Finished cases. You can still open them." onPress={go('/archived')} last />
         </ListGroup>

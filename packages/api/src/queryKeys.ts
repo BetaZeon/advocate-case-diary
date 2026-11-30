@@ -1,7 +1,8 @@
-import type { QueueName } from '@cms/shared';
+import type { EmailTemplatePurpose, QueueName } from '@cms/shared';
 import type { CaseListParams, SearchCasesParams } from './cases';
 import type { CompanyListParams } from './companies';
 import type { ListDocumentsParams } from './documents';
+import type { EmailContactListParams } from './email';
 import type { NotificationListParams } from './notifications';
 import type { ReportParams } from './reports';
 
@@ -65,6 +66,20 @@ export const queryKeys = {
 
   /** Backup health the phone reported (engine get_backup_status). */
   backupStatus: () => ['cms', 'backupStatus'] as const,
+
+  email: {
+    all: ['cms', 'email'] as const,
+    contacts: {
+      all: ['cms', 'email', 'contacts'] as const,
+      list: (params: EmailContactListParams = {}) => ['cms', 'email', 'contacts', params] as const,
+    },
+    templates: {
+      all: ['cms', 'email', 'templates'] as const,
+      list: (purpose?: EmailTemplatePurpose) => ['cms', 'email', 'templates', purpose ?? 'all'] as const,
+    },
+    /** Companies with Jawabdawa Pending cases (+ last reminder). */
+    jawabdawaPending: () => ['cms', 'email', 'jawabdawaPending'] as const,
+  },
 
   reports: {
     all: ['cms', 'reports'] as const,

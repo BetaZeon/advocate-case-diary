@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -127,7 +128,13 @@ function Activity({ caseId }: { caseId: string }) {
       {q.data.map((a, i) => (
         <View key={a.id} style={styles.timelineRow}>
           <View style={styles.timelineRail}>
-            <View style={styles.timelineDot} />
+            {a.event_type === 'email_prepared' ? (
+              <View style={styles.timelineIcon} accessibilityLabel="Email">
+                <Ionicons name="mail-outline" size={16} color={colors.primary} />
+              </View>
+            ) : (
+              <View style={styles.timelineDot} />
+            )}
             {i < q.data.length - 1 ? <View style={styles.timelineLine} /> : null}
           </View>
           <View style={{ flex: 1, paddingBottom: spacing.md }}>
@@ -222,6 +229,17 @@ export default function CaseDetailScreen() {
               ) : null}
             </View>
           ) : null}
+          {c.lifecycle === 'allocated' && c.jawabdawa.stage === 'sent_to_company' ? (
+            <Button
+              title="Email reminder for this case"
+              icon="mail-outline"
+              variant="secondary"
+              fullWidth
+              accessibilityHint="Write an email asking the company to send back the signed WS"
+              onPress={() => router.push({ pathname: '/email/compose', params: { company_id: c.company_id, case_ids: c.id } })}
+              style={{ marginTop: actions.length > 0 ? spacing.sm : spacing.lg }}
+            />
+          ) : null}
         </View>
 
         <SegmentedControl<Tab>
@@ -263,7 +281,8 @@ const styles = StyleSheet.create({
   noteLabel: { fontSize: font.caption, color: colors.textMuted, fontWeight: '700', marginTop: spacing.sm },
   note: { fontSize: font.body, color: colors.text, marginTop: 2, lineHeight: lineHeight.body },
   timelineRow: { flexDirection: 'row', gap: spacing.md },
-  timelineRail: { width: 12, alignItems: 'center' },
+  timelineRail: { width: 28, alignItems: 'center' },
+  timelineIcon: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
   timelineDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary, marginTop: 5 },
   timelineLine: { flex: 1, width: 2, backgroundColor: colors.border, marginTop: 2 },
   timelineText: { fontSize: font.md, color: colors.text },

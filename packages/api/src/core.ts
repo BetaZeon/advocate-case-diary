@@ -12,4 +12,5 @@ export * from './notifications';
 export * from './settings';
 export * from './backup';
 export * from './reports';
+export * from './email';
 export * from './queryKeys';

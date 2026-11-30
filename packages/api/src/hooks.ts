@@ -29,6 +29,13 @@ import type {
   CreateCaseResult,
   DashboardData,
   DocumentCategory,
+  EmailContact,
+  EmailContactInput,
+  EmailDraft,
+  EmailTemplate,
+  EmailTemplateInput,
+  EmailTemplatePurpose,
+  JawabdawaPendingCompany,
   Paged,
   Profile,
   QueueName,
@@ -47,6 +54,7 @@ import * as notifications from './notifications';
 import * as settings from './settings';
 import * as backup from './backup';
 import * as reports from './reports';
+import * as email from './email';
 
 // ---------------------------------------------------------------- context
 
@@ -72,6 +80,7 @@ export async function invalidateCaseRelated(qc: QueryClient, caseId?: string | n
     queryKeys.dashboard(),
     queryKeys.notifications.all,
     queryKeys.reports.all,
+    queryKeys.email.jawabdawaPending(),
   ];
   if (caseId) keys.push(queryKeys.cases.detail(caseId), queryKeys.cases.activity(caseId));
   await Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
@@ -87,6 +96,24 @@ async function invalidateCompanyRelated(qc: QueryClient): Promise<void> {
     qc.invalidateQueries({ queryKey: queryKeys.cases.all }), // company names are embedded in lists/details
     qc.invalidateQueries({ queryKey: queryKeys.dashboard() }),
     qc.invalidateQueries({ queryKey: queryKeys.reports.all }),
+    qc.invalidateQueries({ queryKey: queryKeys.email.all }), // contacts cascade with the company; pending list shows names
+  ]);
+}
+
+/** After an email contact or template change: contacts/templates lists and the pending list (contact counts). */
+export async function invalidateEmailRelated(qc: QueryClient, what: 'contacts' | 'templates'): Promise<void> {
+  await Promise.all([
+    qc.invalidateQueries({ queryKey: what === 'contacts' ? queryKeys.email.contacts.all : queryKeys.email.templates.all }),
+    qc.invalidateQueries({ queryKey: queryKeys.email.jawabdawaPending() }),
+  ]);
+}
+
+/** After log_email_prepared: the pending list (last reminder), each case's history, and the dashboard. */
+export async function invalidateEmailLogged(qc: QueryClient, caseIds: readonly string[]): Promise<void> {
+  await Promise.all([
+    qc.invalidateQueries({ queryKey: queryKeys.email.jawabdawaPending() }),
+    qc.invalidateQueries({ queryKey: queryKeys.dashboard() }),
+    ...caseIds.map((id) => qc.invalidateQueries({ queryKey: queryKeys.cases.activity(id) })),
   ]);
 }
 
@@ -529,3 +556,66 @@ export function useExportReport(options?: CmsMutationOptions<ExportedFile, Repor
   return useCmsMutation((c, req: ReportRequest) => reports.exportReport(c, req), null, options);
 }
 
+
+// ---------------------------------------------------------------- email reminders
+
+export function useEmailContacts(params: email.EmailContactListParams = {}, options?: CmsQueryOptions<EmailContact[]>) {
+  return useCmsQuery(queryKeys.email.contacts.list(params), (c) => email.listEmailContacts(c, params), options);
+}
+
+export function useCreateEmailContact(options?: CmsMutationOptions<EmailContact, EmailContactInput>) {
+  return useCmsMutation((c, input: EmailContactInput) => email.createEmailContact(c, input), (qc) => invalidateEmailRelated(qc, 'contacts'), options);
+}
+
+export function useUpdateEmailContact(options?: CmsMutationOptions<EmailContact, { id: string; patch: Partial<EmailContactInput> }>) {
+  return useCmsMutation(
+    (c, v: { id: string; patch: Partial<EmailContactInput> }) => email.updateEmailContact(c, v.id, v.patch),
+    (qc) => invalidateEmailRelated(qc, 'contacts'),
+    options,
+  );
+}
+
+export function useDeleteEmailContact(options?: CmsMutationOptions<void, string>) {
+  return useCmsMutation((c, id: string) => email.deleteEmailContact(c, id), (qc) => invalidateEmailRelated(qc, 'contacts'), options);
+}
+
+export function useEmailTemplates(purpose?: EmailTemplatePurpose, options?: CmsQueryOptions<EmailTemplate[]>) {
+  return useCmsQuery(queryKeys.email.templates.list(purpose), (c) => email.listEmailTemplates(c, purpose), options);
+}
+
+export function useCreateEmailTemplate(options?: CmsMutationOptions<EmailTemplate, EmailTemplateInput>) {
+  return useCmsMutation((c, input: EmailTemplateInput) => email.createEmailTemplate(c, input), (qc) => invalidateEmailRelated(qc, 'templates'), options);
+}
+
+export function useUpdateEmailTemplate(options?: CmsMutationOptions<EmailTemplate, { id: string; patch: Partial<EmailTemplateInput> }>) {
+  return useCmsMutation(
+    (c, v: { id: string; patch: Partial<EmailTemplateInput> }) => email.updateEmailTemplate(c, v.id, v.patch),
+    (qc) => invalidateEmailRelated(qc, 'templates'),
+    options,
+  );
+}
+
+export function useDeleteEmailTemplate(options?: CmsMutationOptions<void, string>) {
+  return useCmsMutation((c, id: string) => email.deleteEmailTemplate(c, id), (qc) => invalidateEmailRelated(qc, 'templates'), options);
+}
+
+export function useJawabdawaPendingByCompany(options?: CmsQueryOptions<JawabdawaPendingCompany[]>) {
+  return useCmsQuery(queryKeys.email.jawabdawaPending(), (c) => email.listJawabdawaPendingByCompany(c), options);
+}
+
+/**
+ * Prepares a reminder draft. A mutation on purpose (not a query): every call mints a fresh reference, so a background
+ * refetch (window focus after Gmail, live refresh) must never swap the draft the user already opened. Writes nothing.
+ */
+export function usePrepareJawabdawaReminder(options?: CmsMutationOptions<EmailDraft, email.PrepareReminderParams>) {
+  return useCmsMutation((c, p: email.PrepareReminderParams) => email.prepareJawabdawaReminder(c, p), null, options);
+}
+
+/** Records "Reminder email prepared" in each case's history. */
+export function useLogEmailPrepared(options?: CmsMutationOptions<void, email.LogEmailPreparedParams>) {
+  return useCmsMutation(
+    (c, p: email.LogEmailPreparedParams) => email.logEmailPrepared(c, p),
+    (qc, _d, p) => invalidateEmailLogged(qc, p.caseIds),
+    options,
+  );
+}

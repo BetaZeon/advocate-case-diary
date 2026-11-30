@@ -42,3 +42,10 @@ export function pairHref(next?: string | null, reason?: PairReason): string {
   const qs = q.toString();
   return `/pair/${qs ? `?${qs}` : ''}`;
 }
+
+/** /email/compose/?company=…[&cases=id,id] — reminder about Jawabdawa Pending cases of one company. */
+export function emailComposeHref(companyId: string, caseIds?: readonly string[]): string {
+  const q = new URLSearchParams({ company: companyId });
+  if (caseIds && caseIds.length > 0) q.set('cases', caseIds.join(','));
+  return `/email/compose/?${q.toString()}`;
+}

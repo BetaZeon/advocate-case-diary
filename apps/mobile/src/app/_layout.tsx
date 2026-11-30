@@ -98,6 +98,11 @@ function AppShell() {
         <Stack.Screen name="recovery-code" options={{ title: 'Recovery code' }} />
         <Stack.Screen name="web-portal" options={{ title: 'Web portal' }} />
         <Stack.Screen name="backup" options={{ title: 'Backup and restore' }} />
+        <Stack.Screen name="email/index" options={{ title: 'Email reminders' }} />
+        <Stack.Screen name="email/compose" options={{ title: 'Reminder email' }} />
+        <Stack.Screen name="email/contacts" options={{ title: 'My contacts' }} />
+        <Stack.Screen name="email/templates" options={{ title: 'Email templates' }} />
+        <Stack.Screen name="email/template" options={{ title: 'Email template' }} />
       </Stack>
       {/* A Modal (not an overlay) so the Android back button cannot reach the screens underneath. */}
       <Modal visible={lock.status === 'locked'} animationType="none" onRequestClose={() => {}} statusBarTranslucent>

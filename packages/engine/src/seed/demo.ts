@@ -106,6 +106,15 @@ export async function seedDemo(engine: Engine, opts: SeedDemoOptions = {}): Prom
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
           [DEMO_COMPANY_IDS[i]!, LOCAL_OWNER_ID, name, address, person, phone, email, office, remarks, iso(created), iso(created + DAY)],
         );
+        // Email contacts: the company's address as To (and a claims desk in CC for the first two companies).
+        const contact = (cName: string | null, cEmail: string, designation: string | null, field: string | null) =>
+          ctx.db.run(
+            `INSERT OR IGNORE INTO email_contacts (id, owner_id, company_id, name, email, designation, default_field, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [ctx.uuid(), LOCAL_OWNER_ID, DEMO_COMPANY_IDS[i]!, cName, cEmail, designation, field, iso(created), iso(created)],
+          );
+        contact(person, email, 'Legal / claims', 'to');
+        if (i < 2) contact(null, `claims.desk${i + 1}@example.com`, 'Claims desk', 'cc');
       });
       if (opts.profile !== false) {
         ctx.db.run(

@@ -10,6 +10,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { EmptyState, ErrorState, LoadingBlock, PageHeader } from '@/components/app/states';
 import { CompanyActions } from '@/components/app/company-actions';
 import { CaseTable } from '@/components/app/case-table';
+import { EmailContactsSection } from '@/components/app/email-contacts';
 
 function CompanyDetail({ id }: { id: string }) {
   const q = useCompany(id);
@@ -58,6 +59,11 @@ function CompanyDetail({ id }: { id: string }) {
           </dl>
         </CardContent>
       </Card>
+      <EmailContactsSection
+        companyId={c.id}
+        title="Email contacts"
+        description="People at this company you email about pending signed Jawabdawa. “Put in by default” decides where they go in a new reminder."
+      />
       <h2 className="text-xl font-bold">Cases from this company</h2>
       <Suspense fallback={<LoadingBlock rows={6} />}>
         <CaseTable queue="all" fixedFilters={fixed} emptyTitle="No cases for this company yet" />

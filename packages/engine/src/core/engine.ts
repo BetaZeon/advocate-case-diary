@@ -8,6 +8,7 @@ import * as cases from './cases';
 import * as companies from './companies';
 import { getDashboard } from './dashboard';
 import * as docs from './documents';
+import * as email from './email';
 import { runDailyJobs } from './jobs';
 import { getReport } from './report-data';
 import * as st from './settings';
@@ -64,6 +65,18 @@ const METHODS: Impl = {
   update_settings: st.updateSettings,
   get_profile: (ctx) => st.getProfile(ctx),
   update_profile: st.updateProfile,
+  // email reminders
+  list_email_contacts: email.listEmailContacts,
+  create_email_contact: email.createEmailContact,
+  update_email_contact: email.updateEmailContact,
+  delete_email_contact: email.deleteEmailContact,
+  list_email_templates: email.listEmailTemplates,
+  create_email_template: email.createEmailTemplate,
+  update_email_template: email.updateEmailTemplate,
+  delete_email_template: email.deleteEmailTemplate,
+  list_jawabdawa_pending_by_company: (ctx) => email.listJawabdawaPendingByCompany(ctx),
+  prepare_jawabdawa_reminder: email.prepareJawabdawaReminder,
+  log_email_prepared: email.logEmailPrepared,
   // sync
   get_change_version: (ctx) => ctx.changeVersion(),
   // backup health
@@ -90,7 +103,7 @@ function wrapUnknown(e: unknown): never {
 }
 
 export function createEngine(opts: CreateEngineOptions): Engine {
-  migrate(opts.db, { now: opts.now });
+  migrate(opts.db, { now: opts.now, uuid: opts.uuid });
   const ctx = createCtx(opts);
   let closed = false;
 
