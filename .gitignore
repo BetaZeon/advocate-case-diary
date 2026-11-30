@@ -27,3 +27,4 @@ test-results/
 # built APKs (large binaries, kept out of git)
 /apk/
 /signing/
+/google OAuth/

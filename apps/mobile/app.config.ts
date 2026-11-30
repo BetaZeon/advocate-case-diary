@@ -74,7 +74,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ],
   extra: {
     // Backup: Google OAuth *Web* client id (empty → "Google Drive backup is not set up in this build").
-    googleWebClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '',
+    // Web OAuth client of the Google Cloud project advocate-case-diary-516317 (public value, not a secret).
+    googleWebClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '514584622831-9r7lvqd26a6kubp9kg4apedkll0m95i7.apps.googleusercontent.com',
     eas: process.env.EAS_PROJECT_ID ? { projectId: process.env.EAS_PROJECT_ID } : undefined,
   },
 });
