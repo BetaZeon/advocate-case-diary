@@ -1,13 +1,14 @@
 /**
  * The phone's web-portal server, as an app-wide singleton (it keeps serving while screens unmount and while the
- * app is PIN-locked — the laptop user is the advocate, and browsers have their own pairing + idle token expiry).
+ * app is PIN-locked — the laptop user is the advocate, and browsers have their own pairing + idle token expiry; a
+ * remembered laptop locks after inactivity and is reopened with the same app PIN, checked by `verifyPin`).
  *
  * Kotlin (modules/local-server) serves the static portal and forwards every /api/* request here; each request is
  * answered by one long-lived `createHttpHandler` instance with a pairing store in the engine's SQLite DB.
  * Pure TypeScript: the native module, engine and handler factory are injected (tests use fakes).
  */
 import type { Engine, Platform, RandomBytes } from '@cms/engine';
-import type { HttpHandler, HttpRequest, HttpResponse, PairingStore } from '@cms/engine/http';
+import type { HttpHandler, HttpRequest, HttpResponse, PairingStore, VerifyPin } from '@cms/engine/http';
 import type { PairedDevice } from '@cms/shared';
 
 export interface ServerAddress {
@@ -49,6 +50,7 @@ export interface PortalDeps {
     randomBytes: RandomBytes;
     fileSize?: (path: string) => Promise<number>;
     onError?: (err: unknown, req: HttpRequest) => void;
+    verifyPin?: VerifyPin;
   }) => HttpHandler;
   createPairingStore: (db: Engine['db'], opts: { randomBytes: RandomBytes }) => PairingStore;
   platform: Platform;
@@ -56,6 +58,8 @@ export interface PortalDeps {
   appVersion: string;
   fileSize?: (path: string) => Promise<number>;
   log?: (msg: string, err?: unknown) => void;
+  /** The app PIN check for "Remember this laptop" unlocks (pinVault.verify; shares the app's PIN failure counter). */
+  verifyPin?: VerifyPin;
 }
 
 export interface PortalState {
@@ -148,6 +152,7 @@ export class PortalService {
         appVersion: this.d.appVersion,
         randomBytes: this.d.randomBytes,
         fileSize: this.d.fileSize,
+        ...(this.d.verifyPin ? { verifyPin: this.d.verifyPin } : {}),
         onError: (err, req) => this.d.log?.(`portal ${req.method} ${req.path} failed`, err),
       });
     }

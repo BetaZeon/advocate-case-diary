@@ -75,10 +75,11 @@ function fakeServer() {
   return { api, request, emitState, calls, requestListeners, responses };
 }
 
-function setup() {
+function setup(extra: { verifyPin?: (pin: string) => Promise<{ ok: true } | { ok: false; reason: 'wrong' }> } = {}) {
   const engine: Engine = createEngine({ db: createSqliteDriver(openMemoryDb()), files: memoryFileStore() });
   const server = fakeServer();
   const service = new PortalService({
+    ...extra,
     server: server.api,
     getEngine: () => engine,
     createHttpHandler,
@@ -138,6 +139,37 @@ describe('PortalService (fake LocalServer + real createHttpHandler + real engine
     expect(service.devices()).toHaveLength(0);
     const after = await server.request('POST', '/api/call/get_dashboard', { body: {}, token });
     expect(after.status).toBe(401);
+  });
+
+  it('remember this laptop: verifyPin is passed to the handler; lock → PIN unlock; listed as remembered', async () => {
+    const pins: string[] = [];
+    const { service, server } = setup({
+      verifyPin: async (pin) => {
+        pins.push(pin);
+        return pin === '2580' ? { ok: true } : { ok: false, reason: 'wrong' };
+      },
+    });
+    await service.start();
+    const pair = await server.request('POST', '/api/pair', { body: { code: service.currentCode(), remember: true } });
+    expect(pair.json.data.trusted_until).toBeTruthy();
+    const token = pair.json.data.token as string;
+    expect(service.devices()[0]!.trusted_until).toBe(pair.json.data.trusted_until);
+    await server.request('POST', '/api/lock', { body: {}, token });
+    const locked = await server.request('GET', '/api/session', { token });
+    expect(locked.status).toBe(401);
+    expect(locked.json.error.detail).toBe('LOCKED');
+    expect((await server.request('POST', '/api/unlock', { body: { pin: '1111' }, token })).status).toBe(401);
+    expect((await server.request('POST', '/api/unlock', { body: { pin: '2580' }, token })).status).toBe(200);
+    expect(pins).toEqual(['1111', '2580']);
+    expect((await server.request('GET', '/api/session', { token })).status).toBe(200);
+  });
+
+  it('without verifyPin there is no unlock endpoint and remember is ignored', async () => {
+    const { service, server } = setup();
+    await service.start();
+    const pair = await server.request('POST', '/api/pair', { body: { code: service.currentCode(), remember: true } });
+    expect(pair.json.data.trusted_until).toBeNull();
+    expect((await server.request('POST', '/api/unlock', { body: { pin: '2580' }, token: pair.json.data.token })).status).toBe(404);
   });
 
   it('rejects foreign Host headers (DNS rebinding) through the bridge', async () => {

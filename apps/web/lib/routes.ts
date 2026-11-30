@@ -33,7 +33,9 @@ export function normalizePath(pathname: string | null | undefined): string {
 }
 
 /** Pairing page with a safe return target. */
-export function pairHref(next?: string | null, reason?: 'idle' | 'expired' | 'logout'): string {
+export type PairReason = 'idle' | 'expired' | 'logout' | 'forgotten';
+
+export function pairHref(next?: string | null, reason?: PairReason): string {
   const q = new URLSearchParams();
   if (next && next !== '/' && !next.startsWith('/pair')) q.set('next', next);
   if (reason) q.set('reason', reason);

@@ -35,6 +35,8 @@ export interface BackupManifest {
   db_sha256: string;
   documents: ManifestDocument[];
   counts: { cases: number; documents: number };
+  /** Name of the phone that made the backup (optional; shown in the restore list). */
+  device_name?: string;
 }
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
@@ -62,6 +64,7 @@ const manifestSchema = z.object({
   db_sha256: z.string().regex(SHA256_RE),
   documents: z.array(documentSchema),
   counts: z.object({ cases: z.number().int().nonnegative(), documents: z.number().int().nonnegative() }),
+  device_name: z.string().optional(),
 });
 
 export class BackupFormatError extends Error {
@@ -80,6 +83,7 @@ export function buildManifest(a: {
   dbSha256: string;
   documents: ManifestDocument[];
   counts: { cases: number; documents: number };
+  deviceName?: string;
 }): BackupManifest {
   const seen = new Set<string>();
   const documents: ManifestDocument[] = [];
@@ -101,6 +105,7 @@ export function buildManifest(a: {
     db_sha256: a.dbSha256.toLowerCase(),
     documents,
     counts: a.counts,
+    ...(a.deviceName?.trim() ? { device_name: a.deviceName.trim().slice(0, 200) } : {}),
   };
 }
 

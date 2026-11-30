@@ -9,13 +9,24 @@ export type CmsClientKind = 'local' | 'http';
 
 /**
  * - local: always 'unlocked' (the phone app runs its own PIN lock above this layer).
- * - http: 'unknown' (token stored, not yet verified) | 'unpaired' (no/expired token) | 'paired'.
+ * - http: 'unknown' (token stored, not yet verified) | 'unpaired' (no/expired token) | 'paired'
+ *   | 'locked' (a remembered laptop idled out: the phone answers 401 { code: 'AUTH', detail: 'LOCKED' } until the
+ *   app PIN is entered with `unlock(pin)`; the token is kept).
  */
-export type AuthState = 'unknown' | 'unpaired' | 'paired' | 'unlocked';
+export type AuthState = 'unknown' | 'unpaired' | 'paired' | 'unlocked' | 'locked';
 
 export interface PairResult {
-  /** Token expires after this many idle minutes (PHONE_SERVER_DEFAULTS.tokenIdleMinutes). */
+  /** Token expires (or, when remembered, locks) after this many idle minutes (PHONE_SERVER_DEFAULTS.tokenIdleMinutes). */
   idleTimeoutMinutes: number;
+  /** "Remember this laptop" granted: ISO time the remembered token ends (30 days). null = ordinary session. */
+  rememberedUntil?: string | null;
+}
+
+export interface PairOptions {
+  deviceName?: string;
+  /** "Remember this laptop for 30 days": keep the token in localStorage (else sessionStorage) and ask the phone for a
+   *  remembered token that locks, instead of expiring, after inactivity. */
+  remember?: boolean;
 }
 
 export interface CmsAuth {
@@ -24,11 +35,19 @@ export interface CmsAuth {
   subscribe(cb: (state: AuthState) => void): () => void;
   /** http: a token is stored and has not been rejected. local: always true. */
   isPaired(): boolean;
-  /** http: exchange the 6-digit code shown on the phone for a token. local: throws VALIDATION. */
-  pair(code: string, deviceName?: string): Promise<PairResult>;
+  /** http: exchange the 6-digit code shown on the phone for a token. local: throws VALIDATION.
+   *  Second argument: device name (legacy) or PairOptions. */
+  pair(code: string, deviceNameOrOptions?: string | PairOptions, options?: PairOptions): Promise<PairResult>;
+  /** http: unlock a remembered laptop with the phone's app PIN (→ 'paired'). AUTH (wrong PIN, still 'locked'),
+   *  TOO_MANY_ATTEMPTS (retryAfterSeconds), VALIDATION. Absent on transports without remembered sessions. */
+  unlock?(pin: string): Promise<void>;
+  /** http: lock a remembered laptop now (idle timer); an ordinary session is disconnected instead. */
+  lock?(): Promise<void>;
+  /** http: is the stored token a remembered one (kept in localStorage)? */
+  isRemembered?(): boolean;
   /** http: revoke the token on the phone (best effort) and forget it. local: no-op. */
   logout(): Promise<void>;
-  /** http: GET /api/session → 'paired' | 'unpaired' (throws NETWORK when the phone is unreachable). local: 'unlocked'. */
+  /** http: GET /api/session → 'paired' | 'unpaired' | 'locked' (throws NETWORK when the phone is unreachable). local: 'unlocked'. */
   checkSession(): Promise<AuthState>;
 }
 

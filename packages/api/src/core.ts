@@ -10,5 +10,6 @@ export * from './documents';
 export * from './dashboard';
 export * from './notifications';
 export * from './settings';
+export * from './backup';
 export * from './reports';
 export * from './queryKeys';

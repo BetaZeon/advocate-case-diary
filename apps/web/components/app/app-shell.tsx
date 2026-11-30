@@ -12,11 +12,13 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { pairHref } from '@/lib/routes';
 import { useClientValue } from '@/lib/use-client-value';
 import { useQuery } from '@tanstack/react-query';
+import { BackupBanner } from './backup-banner';
 import { SidebarNav } from './nav';
 import { NotificationBell } from './notification-bell';
 import { FullPageSpinner } from './states';
 import { IdleTimeout } from './idle-timeout';
 import { TextSizeControl } from './text-size';
+import { UnlockScreen } from './unlock-screen';
 
 function GlobalSearch() {
   const router = useRouter();
@@ -107,8 +109,11 @@ function Unreachable({ onRetry, retrying }: { onRetry: () => void; retrying: boo
   );
 }
 
-/** Mounted only while paired: live refresh (long-poll /api/changes) + idle disconnect. */
-function PairedChrome({ children, onLeave }: { children: ReactNode; onLeave: (reason: 'idle' | 'logout') => void }) {
+/**
+ * Mounted while paired: live refresh (long-poll /api/changes) + idle disconnect. While a remembered laptop is locked it
+ * stays mounted (nothing typed is lost) but inert and hidden under the PIN screen, without the idle timer.
+ */
+function PairedChrome({ children, onLeave, locked = false }: { children: ReactNode; onLeave: (reason: 'idle' | 'logout') => void; locked?: boolean }) {
   const router = useRouter();
   const [drawer, setDrawer] = useState(false);
   useLiveUpdates();
@@ -131,7 +136,7 @@ function PairedChrome({ children, onLeave }: { children: ReactNode; onLeave: (re
   );
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen" inert={locked} aria-hidden={locked || undefined}>
       <aside className="sticky top-0 hidden h-screen w-[17rem] shrink-0 lg:block">
         <SidebarNav footer={footer} />
       </aside>
@@ -156,9 +161,10 @@ function PairedChrome({ children, onLeave }: { children: ReactNode; onLeave: (re
           </div>
         </header>
         <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-5 sm:px-6 lg:px-8 lg:py-7">
+          <BackupBanner />
           {children}
         </main>
-        <IdleTimeout onExpire={() => onLeave('idle')} onSignedOut={() => router.replace(pairHref(null, 'idle'))} />
+        {locked ? null : <IdleTimeout onExpire={() => onLeave('idle')} onSignedOut={() => router.replace(pairHref(null, 'idle'))} />}
       </div>
     </div>
   );
@@ -166,14 +172,22 @@ function PairedChrome({ children, onLeave }: { children: ReactNode; onLeave: (re
 
 /**
  * Guard for every app page: verifies the stored pairing token once ('unknown' → GET /api/session); unpaired (no token,
- * logout, or ANY 401 from any call — the transport flips the auth state) → /pair/?next=<current page>.
+ * logout, or ANY 401 from any call — the transport flips the auth state) → /pair/?next=<current page>; locked (a
+ * remembered laptop after inactivity: 401 with detail LOCKED) → full-page "enter your app PIN" screen.
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const client = useCmsClient();
   const state = useAuthState();
-  /** Set just before an idle/manual logout: the logout unmounts the paired UI, so the guard does that redirect. */
-  const leaving = useRef<'idle' | 'logout' | null>(null);
+  /** Set just before an idle/manual logout: the logout unmounts the paired UI, so the guard does that redirect.
+   *  'pair' = "Use a pairing code instead" on the PIN screen (back to /pair for this page, no notice). */
+  const leaving = useRef<'idle' | 'logout' | 'pair' | null>(null);
+  /** Was this remembered laptop locked just before it lost its token? Then it was forgotten (too many wrong PINs, the
+   *  phone disconnected it, or its 30 days ended). */
+  const prevState = useRef(state);
+  /** Has the app been shown in this tab? Then a lock keeps it mounted (inert) under the PIN screen. */
+  const [shown, setShown] = useState(false);
+  if ((state === 'paired' || state === 'unlocked') && !shown) setShown(true); // adjust state while rendering
   /** Did this tab start with a stored token? Then losing it means the session expired (or the phone revoked it). */
   const hadToken = useRef(state !== 'unpaired');
   // a stored token is verified once per tab (GET /api/session); NETWORK → "Cannot reach your phone" screen
@@ -188,24 +202,45 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (state !== 'unpaired') return;
+    const here = `${window.location.pathname}${window.location.search}`;
+    if (leaving.current === 'pair') {
+      router.replace(pairHref(here));
+      return;
+    }
     if (leaving.current) {
       router.replace(pairHref(null, leaving.current));
       return;
     }
-    const here = `${window.location.pathname}${window.location.search}`;
-    router.replace(pairHref(here, hadToken.current ? 'expired' : undefined));
+    router.replace(pairHref(here, prevState.current === 'locked' ? 'forgotten' : hadToken.current ? 'expired' : undefined));
   }, [state, router]);
+  // runs after the redirect effect above, so that one still sees the previous state
+  useEffect(() => {
+    prevState.current = state;
+  }, [state]);
 
   if (state === 'unknown' && check.isError) return <Unreachable onRetry={() => void check.refetch()} retrying={check.isFetching} />;
-  if (state !== 'paired' && state !== 'unlocked') return <FullPageSpinner label={state === 'unpaired' ? 'Opening the pairing page…' : 'Connecting to your phone…'} />;
+  const onUsePairingCode = () => {
+    leaving.current = 'pair';
+  };
+  const locked = state === 'locked';
+  // locked before anything was shown in this tab (e.g. the browser was reopened): only the PIN screen
+  if (locked && !shown) return <UnlockScreen onUsePairingCode={onUsePairingCode} />;
+  if (!locked && state !== 'paired' && state !== 'unlocked') {
+    return <FullPageSpinner label={state === 'unpaired' ? 'Opening the pairing page…' : 'Connecting to your phone…'} />;
+  }
 
+  // Same tree whether locked or not, so locking never unmounts the page (a half-filled form survives).
   return (
-    <PairedChrome
-      onLeave={(reason) => {
-        leaving.current = reason;
-      }}
-    >
-      {children}
-    </PairedChrome>
+    <>
+      <PairedChrome
+        locked={locked}
+        onLeave={(reason) => {
+          leaving.current = reason;
+        }}
+      >
+        {children}
+      </PairedChrome>
+      {locked ? <UnlockScreen onUsePairingCode={onUsePairingCode} /> : null}
+    </>
   );
 }

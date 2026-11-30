@@ -18,6 +18,8 @@ export interface BackupDeps {
   /** file:// URI of the FileStore root (documents/). */
   getDocumentsDir(): string;
   appVersion: string;
+  /** Phone name recorded in the manifest (shown when choosing a backup to restore). */
+  deviceName?: string;
 }
 
 export const appDeps: BackupDeps = {
@@ -27,4 +29,5 @@ export const appDeps: BackupDeps = {
   getDbPath,
   getDocumentsDir,
   appVersion: Constants.expoConfig?.version ?? '0.0.0',
+  deviceName: Constants.deviceName ?? undefined,
 };

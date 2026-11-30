@@ -308,11 +308,24 @@ function snapshotIdToIso(id: string): string {
   return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z` : id;
 }
 
+/**
+ * Check that runs before every Google Drive restore (set by the app lock). After "Erase and start again" it asks for
+ * the phone's screen lock, so someone who erased the app cannot pull the data back with the Google account that is
+ * signed in on the phone. It throws when the check fails.
+ */
+export type DriveRestoreGuard = () => Promise<void>;
+let restoreGuard: DriveRestoreGuard | null = null;
+
+export function setDriveRestoreGuard(guard: DriveRestoreGuard | null): void {
+  restoreGuard = guard;
+}
+
 /** Downloads a snapshot (DB + every document it lists), verifies it and replaces the data on this phone. */
-export function restoreFromDrive(
+export async function restoreFromDrive(
   snap: DriveSnapshotInfo,
   opts: { onProgress?: ProgressFn; drive?: DriveClient; deps?: BackupDeps } = {},
 ): Promise<RestoreResult> {
+  if (restoreGuard) await restoreGuard();
   return exclusive('restore', async () => {
     const deps = opts.deps ?? appDeps;
     const drive = opts.drive ?? appDriveClient();

@@ -94,7 +94,10 @@ export interface HttpRequest { method: string; path: string; query: Record<strin
 export interface HttpResponse { status: number; headers: Record<string,string>;
   bodyText?: string; bodyFilePath?: string; deleteFileAfter?: boolean }
 export function createHttpHandler(opts: { engine: Engine; platform: Platform; pairing: PairingStore;
-  devCorsOrigin?: string; appVersion: string }): { handle(req: HttpRequest): Promise<HttpResponse> };
+  devCorsOrigin?: string; appVersion: string;
+  // "Remember this laptop": checks the phone's app PIN (phone: pinVault.verify; devserver: CMS_DEV_PIN, default 2580)
+  verifyPin?: (pin: string) => Promise<{ ok: true } | { ok: false; reason: 'wrong' | 'locked' | 'not_set'; lockedUntil?: number | null }>;
+}): { handle(req: HttpRequest): Promise<HttpResponse> };
 export interface PairingStore {   // tokens are stored as sha256 hashes in SQLite (table paired_devices)
   currentCode(): string; rotateCode(): string;
   listDevices(): PairedDevice[]; revokeDevice(id: string): void; revokeAll(): void;
@@ -106,6 +109,29 @@ Security rules:
   port. Anything else gets 421, which blocks DNS rebinding.
 - **Auth.** Bearer token in a header, never a cookie, so there is no CSRF. Tokens are 32 random bytes in base64url
   and expire after 30 idle minutes.
+- **Remember this laptop (trusted tokens).** The pair page has a "Remember this laptop for 30 days (only on your own
+  laptop)" checkbox, ticked by default. `POST /api/pair { remember: true }` then issues a trusted token
+  (`paired_devices.trusted_until` = pairing time + `PHONE_SERVER_DEFAULTS.trustedDays`, not extended by use), which
+  the browser keeps in `localStorage` instead of `sessionStorage`.
+  - It is granted only when the handler has `verifyPin`. Without it `remember` is ignored, `/api/unlock` is 404, and
+    any trusted row in the database expires like an ordinary token.
+  - After 30 idle minutes, or `POST /api/lock` from the portal's own idle timer, a trusted token is **locked**, not
+    expired (`locked_at`). Every call then gets 401 `{ code: 'AUTH', detail: 'LOCKED' }`, except
+    `POST /api/unlock { pin }` and `POST /api/logout`. Logout only ever removes access.
+  - `/api/unlock` checks the **app PIN** with `verifyPin`. On the phone this is `pinVault.verify`, which shares the
+    app's PIN failure counter and escalating lockout. A correct PIN clears the lock and restarts the idle clock.
+  - A wrong PIN returns 401 AUTH "Wrong PIN" (still `LOCKED`). A vault lockout returns 429 TOO_MANY_ATTEMPTS with
+    `Retry-After`. No PIN set on the phone returns 400 (`detail: 'NO_PIN'`).
+  - After `PHONE_SERVER_DEFAULTS.unlockMaxFailures` (5) wrong PINs in a row on one token, that token is revoked and
+    the laptop must pair again. PIN checks are serialised across all requests, so parallel guesses cannot race the
+    counters.
+  - After 30 days the token is invalid whatever the PIN. The phone's Web portal screen shows "Remembered until …"
+    for each remembered laptop, and Disconnect revokes it at once. Disconnect in the portal clears the token from
+    both storages and revokes it on the phone.
+  - Ordinary (unticked) tokens behave exactly as before.
+  - Trade-off: a remembered token in `localStorage` survives browser restarts, so anyone holding that browser
+    profile has the token. It is still useless after 30 idle minutes without the app PIN, and a lost laptop can be
+    cut off from the phone. The checkbox text tells advocates to use it only on their own laptop.
 - **Pairing.** After 5 wrong codes, pairing locks for 5 minutes and the code rotates.
 - **Methods.** Only `HTTP_ALLOWED_METHODS` are served; everything else is 404. Bodies are capped at 1 MB for JSON and
   25 MB for uploads (413).
@@ -139,15 +165,20 @@ and on regular Wi-Fi.
 A static export with the same screens. Supabase, middleware and the nonce CSP are removed.
 - Dynamic routes become query params: `/cases/view?id=`, `/cases/edit?id=`, `/companies/view?id=`. `/queues/[queue]`
   keeps `generateStaticParams`.
-- `/pair` replaces login, forgot-password and reset-password. The token is kept in `sessionStorage`.
-- A 401 from any call goes back to `/pair`.
+- `/pair` replaces login, forgot-password and reset-password. The token is kept in `sessionStorage`, or in
+  `localStorage` when "Remember this laptop" is ticked. It is read from `localStorage` first.
+- A 401 from any call goes back to `/pair`, except a 401 with `detail: 'LOCKED'`. That one shows a full-page
+  "Welcome back — enter your app PIN to continue" screen over the page; the page stays mounted, so typed text is
+  kept. The screen also has a "Use a pairing code instead" link. The 30-minute idle timer locks a remembered laptop
+  in the same way instead of disconnecting it.
 - Live refresh: long-poll `/api/changes` and invalidate every query on a version change.
 - API base is the same origin, or `NEXT_PUBLIC_API_BASE` in dev (the devserver allows that origin with CORS in dev
   only).
 
 ## Dev and test
 - `pnpm dev`: devserver on :8787 (fresh seeded data in `.devdata/`, pairing code printed, or fixed with
-  `CMS_DEV_PAIRING_CODE`) plus `next dev` on :3000.
+  `CMS_DEV_PAIRING_CODE`) plus `next dev` on :3000. `CMS_DEV_PIN` (default `2580`, `none` = no PIN check) is the
+  simulated app PIN for unlocking remembered laptops. `CMS_DEV_IDLE_MINUTES` shortens the token idle timeout.
 - E2E: `next build` produces `apps/web/out`; the devserver serves it with fresh seeded data and code `123456`;
   Playwright runs against :8787.
 - APK: `pnpm --filter mobile bundle:web` builds the export, generates `_headers.json` and copies it into the module's

@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Clock } from 'lucide-react';
+import { Clock, LockKeyhole } from 'lucide-react';
 import { useCmsClient, useLogout } from '@cms/api';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -12,6 +12,7 @@ import {
   effectiveTimeout,
   idlePhase,
 } from '@/lib/idle-timeout';
+import { useClientValue } from '@/lib/use-client-value';
 
 const ACTIVITY_EVENTS = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'wheel', 'scroll'] as const;
 const WRITE_THROTTLE_MS = 5_000;
@@ -27,6 +28,9 @@ function readLast(): number {
  * tokens after 30 idle minutes (PHONE_SERVER_DEFAULTS.tokenIdleMinutes); while the advocate is active this component
  * pings GET /api/session at most every KEEPALIVE_MS so the phone's idle clock follows real activity, not just the
  * background long-poll. Mounted once inside the paired app shell.
+ *
+ * A remembered laptop ("Remember this laptop") is LOCKED instead (POST /api/lock): the app shell then shows the
+ * "enter your app PIN" screen and the token is kept. Other tabs follow (BroadcastChannel 'lock').
  */
 export function IdleTimeout({ onExpire, onSignedOut }: { onExpire?: () => void; onSignedOut: () => void }) {
   const [remaining, setRemaining] = useState<number | null>(null);
@@ -37,6 +41,7 @@ export function IdleTimeout({ onExpire, onSignedOut }: { onExpire?: () => void; 
   const channel = useRef<BroadcastChannel | null>(null);
   const client = useCmsClient();
   const lastPing = useRef(0);
+  const remembered = useClientValue(() => client.auth.isRemembered?.() ?? false, false);
   const signOut = useLogout();
   const signOutRef = useRef(signOut.mutate);
   const onSignedOutRef = useRef(onSignedOut);
@@ -64,10 +69,16 @@ export function IdleTimeout({ onExpire, onSignedOut }: { onExpire?: () => void; 
     if (done.current) return;
     done.current = true;
     setRemaining(null);
+    if (client.auth.isRemembered?.() && client.auth.lock) {
+      // remembered laptop: lock (the app shell shows the PIN screen); the token stays
+      if (broadcast) channel.current?.postMessage({ type: 'lock' });
+      void client.auth.lock();
+      return;
+    }
     onExpireRef.current?.();
     if (broadcast) channel.current?.postMessage({ type: 'logout' });
     signOutRef.current(undefined, { onSettled: () => onSignedOutRef.current() });
-  }, []);
+  }, [client]);
 
   const tick = useCallback(() => {
     if (done.current) return;
@@ -92,7 +103,7 @@ export function IdleTimeout({ onExpire, onSignedOut }: { onExpire?: () => void; 
     channel.current = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(IDLE_CHANNEL) : null;
     if (channel.current) {
       channel.current.onmessage = (e: MessageEvent<{ type: string }>) => {
-        if (e.data?.type === 'logout') expire(false);
+        if (e.data?.type === 'logout' || e.data?.type === 'lock') expire(false);
         else if (e.data?.type === 'activity') tick();
       };
     }
@@ -136,14 +147,27 @@ export function IdleTimeout({ onExpire, onSignedOut }: { onExpire?: () => void; 
           <DialogTitle className="flex items-center gap-2">
             <Clock className="size-5 text-amber-600" aria-hidden /> Still there?
           </DialogTitle>
-          <DialogDescription>
-            For security this browser will be disconnected from your phone in <span data-testid="idle-seconds">{seconds}</span> second{seconds === 1 ? '' : 's'} because
-            of inactivity.
-          </DialogDescription>
+          {remembered ? (
+            <DialogDescription>
+              For security this laptop will be locked in <span data-testid="idle-seconds">{seconds}</span> second{seconds === 1 ? '' : 's'} because of
+              inactivity. To continue after that, you will need your app PIN.
+            </DialogDescription>
+          ) : (
+            <DialogDescription>
+              For security this browser will be disconnected from your phone in <span data-testid="idle-seconds">{seconds}</span> second
+              {seconds === 1 ? '' : 's'} because of inactivity.
+            </DialogDescription>
+          )}
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={() => expire(true)}>
-            Disconnect now
+            {remembered ? (
+              <>
+                <LockKeyhole /> Lock now
+              </>
+            ) : (
+              'Disconnect now'
+            )}
           </Button>
           <Button onClick={stay} autoFocus>
             Stay connected

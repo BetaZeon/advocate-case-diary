@@ -61,6 +61,9 @@ export interface PairedDevice {
   paired_at: Timestamp;
   last_seen_at: Timestamp;
   last_ip: string | null;
+  /** "Remember this laptop": the token lives until this time (30 days from pairing) and locks, instead of expiring,
+   *  after the idle timeout; the app PIN unlocks it. null = ordinary token (expires after the idle timeout). */
+  trusted_until?: Timestamp | null;
 }
 
 export interface DailyJobsResult {
@@ -118,6 +121,29 @@ export interface EngineContract extends RpcMethods {
   // ---- sync
   /** Monotonic counter bumped on every committed write. Web portal long-polls it to refresh. */
   get_change_version: { args: Record<string, never>; returns: number };
+
+  // ---- backup health (the phone reports it; the web portal shows a "not backed up" banner)
+  /** Phone-only. Stores the phone's backup status; bumps change_version only when the values change. */
+  set_backup_status: { args: BackupStatusInput; returns: BackupStatusInfo };
+  /** Last status the phone reported (all-null/false with updated_at null when never reported). */
+  get_backup_status: { args: Record<string, never>; returns: BackupStatusInfo };
+}
+
+/** What the phone reports about its backups (`set_backup_status`). Timestamps are ISO-8601 UTC. */
+export interface BackupStatusInput {
+  /** A Google account is linked for Drive backup. */
+  drive_connected: boolean;
+  /** This app build has Google Drive backup available (OAuth client configured). */
+  drive_configured: boolean;
+  /** Last successful Google Drive backup. */
+  last_backup_at: string | null;
+  /** Last backup file saved by hand. */
+  last_file_backup_at: string | null;
+}
+
+export interface BackupStatusInfo extends BackupStatusInput {
+  /** When the phone last reported (null = never). */
+  updated_at: string | null;
 }
 export type EngineMethodName = keyof EngineContract;
 export type EngineArgs<M extends EngineMethodName> = EngineContract[M]['args'];
@@ -140,6 +166,7 @@ export const HTTP_ALLOWED_METHODS = [
   'list_notifications', 'unread_notification_count',
   'get_settings', 'update_settings', 'get_profile', 'update_profile',
   'get_change_version',
+  'get_backup_status',
 ] as const satisfies readonly EngineMethodName[];
 
 /** Same codes as the Supabase build plus local ones. */
@@ -170,7 +197,11 @@ export interface EngineErrorBody {
  */
 export const PHONE_HTTP = {
   health: 'GET /api/health', // → { data: { app: 'case-diary', version: string, advocate: string | null } }
-  pair: 'POST /api/pair', // body { code: string, device_name?: string } → { data: { token: string, idle_timeout_minutes: number } }
+  pair: 'POST /api/pair', // body { code: string, device_name?: string, remember?: boolean } → { data: { token: string, idle_timeout_minutes: number, trusted_until: string | null } }
+  // Remembered (trusted) tokens that were idle for tokenIdleMinutes (or locked by /api/lock) answer every call with
+  // 401 { code: 'AUTH', detail: 'LOCKED' } except unlock and logout.
+  unlock: 'POST /api/unlock', // body { pin: string } → { data: { device: PairedDevice } }; wrong PIN 401 AUTH, PIN lockout 429; 404 when the phone has no PIN check
+  lock: 'POST /api/lock', // locks a remembered token now (client idle timer); revokes an ordinary one → { data: { locked: boolean } }
   logout: 'POST /api/logout', // revokes the bearer token → { data: null }
   session: 'GET /api/session', // → { data: { device: PairedDevice } } (401 when not valid)
   call: 'POST /api/call/:method', // body = EngineArgs<method> → { data: EngineResult<method> }
@@ -187,6 +218,8 @@ export const PHONE_SERVER_DEFAULTS = {
   pairingMaxFailures: 5, // then pairing is locked for pairingLockMinutes and the code rotates
   pairingLockMinutes: 5,
   tokenIdleMinutes: 30, // token expires after 30 min without requests (same as the old idle sign-out)
+  trustedDays: 30, // "Remember this laptop": token lives 30 days from pairing; idle → locked (app PIN unlocks)
+  unlockMaxFailures: 5, // wrong PINs in a row on one remembered token → that token is revoked (pair again)
   fileTicketSeconds: 300,
   maxJsonBodyBytes: 1024 * 1024,
 } as const;

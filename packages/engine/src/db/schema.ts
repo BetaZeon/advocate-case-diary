@@ -19,7 +19,7 @@ import {
 } from '@cms/shared';
 import type { SqlDriver } from '../types';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 const inList = (values: readonly string[]) => values.map((v) => `'${v}'`).join(', ');
 
@@ -215,6 +215,20 @@ CREATE TABLE IF NOT EXISTS paired_devices (
 );
 `;
 
+/** v2: "Remember this laptop" (trusted web-portal tokens that lock instead of expiring; see pairing/store.ts). */
+export const PAIRED_DEVICES_V2_COLUMNS: readonly { name: string; ddl: string }[] = [
+  { name: 'trusted_until', ddl: 'trusted_until TEXT' },
+  { name: 'locked_at', ddl: 'locked_at TEXT' },
+  { name: 'unlock_failures', ddl: 'unlock_failures INTEGER NOT NULL DEFAULT 0' },
+];
+
+/** Idempotent ALTER TABLE ADD COLUMN for paired_devices (also used by the pairing store on older databases). */
+export function addPairedDeviceColumns(db: SqlDriver): void {
+  const have = new Set(db.all<{ name: string }>('PRAGMA table_info(paired_devices)').map((c) => c.name));
+  if (have.size === 0) return; // table not created yet
+  for (const c of PAIRED_DEVICES_V2_COLUMNS) if (!have.has(c.name)) db.exec(`ALTER TABLE paired_devices ADD COLUMN ${c.ddl}`);
+}
+
 function pragma(db: SqlDriver, sql: string): void {
   try {
     db.exec(sql);
@@ -258,6 +272,7 @@ export function migrate(db: SqlDriver, opts: { now?: () => Date } = {}): void {
         );
       });
     }
+    if (version < 2) addPairedDeviceColumns(db);
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   });
 }

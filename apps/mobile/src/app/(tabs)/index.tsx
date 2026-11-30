@@ -4,6 +4,7 @@ import { memo, useCallback, useRef } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { useDashboard, useProfile } from '@cms/api';
 import { QUEUE_DESCRIPTIONS, QUEUE_LABELS, formatDate, type CaseListItem, type QueueKey } from '@cms/shared';
+import { useBackupStatusSync } from '@/backup/statusSync';
 import { BackupWarningCard } from '@/components/BackupWarningCard';
 import { KpiCards } from '@/components/KpiCards';
 import { Screen } from '@/components/Screen';
@@ -80,6 +81,7 @@ export default function HomeScreen() {
   const dash = useDashboard();
   const profile = useProfile();
   const portal = usePortal();
+  useBackupStatusSync(); // tells the web portal whether this phone is backed up
   const scrollRef = useRef<ScrollViewInstance>(null);
   const overdueY = useRef(0);
   const onRefresh = useCallback(() => {
@@ -120,6 +122,8 @@ export default function HomeScreen() {
           onOpenNew={openCases}
           onOpenCompleted={openCases}
         />
+
+        <BackupWarningCard style={{ marginTop: spacing.lg }} />
 
         <SectionTitle title="Work to do" />
         <View style={styles.group}>
@@ -178,7 +182,6 @@ export default function HomeScreen() {
         </View>
 
         <View style={{ gap: spacing.md, marginTop: spacing.xl }}>
-          <BackupWarningCard />
           {d.counts.total === 0 ? (
             <Notice tone="info" icon="flask-outline" title="New here? Load sample data" message="Adds demo cases so you can try every screen." onPress={() => confirmLoadSampleData()} />
           ) : null}

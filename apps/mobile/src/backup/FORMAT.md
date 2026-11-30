@@ -15,7 +15,8 @@ Two ways to back up, one manifest format. The code is in `src/backup/`.
   "db_size": 1234567,
   "db_sha256": "<64 hex>",
   "documents": [ { "key": "<case_id>/<uuid>-<safe_name>", "size": 34567, "sha256": "<64 hex>" } ],  // sorted by key
-  "counts": { "cases": 40, "documents": 31 }   // live (not soft-deleted) document rows
+  "counts": { "cases": 40, "documents": 31 },  // live (not soft-deleted) document rows
+  "device_name": "Galaxy A15"       // optional: the phone that made the backup (shown in the restore list)
 }
 ```
 
@@ -94,6 +95,10 @@ metadata returns a session URI. Then expo-file-system `File.upload` sends the fi
 token and retries once. 429 and 5xx responses are retried with backoff.
 
 **Restore:**
+0. `restoreFromDrive` first runs the guard set with `setDriveRestoreGuard` (the app lock sets it). After "Erase and
+   start again" it asks for the phone's screen lock, when the phone has one, so someone who erased the app cannot
+   pull the data back with the Google account signed in on the phone. It is also offered on the first-run screen
+   ("I've used Case Diary before — bring my data back", `src/lock/RestoreSetup.tsx`).
 1. Pick a snapshot (the newest is first).
 2. Download its manifest, the DB and every document it lists into staging.
 3. Verify, then swap the data in, as for the backup file.

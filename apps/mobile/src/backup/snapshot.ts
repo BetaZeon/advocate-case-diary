@@ -73,6 +73,7 @@ export async function takeSnapshot(
     dbSha256: dbSha,
     documents,
     counts,
+    deviceName: deps.deviceName,
   });
   return {
     dbUri: db.uri,

@@ -8,7 +8,7 @@ import { networkInterfaces } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createEngine, seedDemo, type Engine, type Platform } from '@cms/engine';
 import { createNodeFileStore, nodePlatform, openNodeDatabase } from '@cms/engine/node';
-import { createHttpHandler, createPairingStore, type PairingStore } from '@cms/engine/http';
+import { createHttpHandler, createPairingStore, type PairingStore, type VerifyPin } from '@cms/engine/http';
 import { createPdfRenderer } from './pdf';
 import { startNodeServer, type RunningServer } from './server';
 
@@ -26,6 +26,35 @@ export interface DevServerOptions {
   log?: (line: string) => void;
   /** Log every request (default false). */
   verbose?: boolean;
+  /**
+   * Simulated app PIN for "Remember this laptop" unlocks (env CMS_DEV_PIN, default '2580'). null = no PIN check
+   * (like a phone without verifyPin: /api/unlock is 404 and remembered tokens expire normally).
+   */
+  pin?: string | null;
+  /** Token idle minutes (env CMS_DEV_IDLE_MINUTES; default PHONE_SERVER_DEFAULTS.tokenIdleMinutes). */
+  idleMinutes?: number;
+}
+
+export const DEFAULT_DEV_PIN = '2580';
+
+/**
+ * Stand-in for the phone's PinVault.verify: same result shape and a similar lockout (5 free tries, then 30 s doubling).
+ */
+export function createDevPinCheck(pin: string, now: () => number = Date.now): VerifyPin {
+  let failures = 0;
+  let lockedUntil = 0;
+  return async (given) => {
+    if (lockedUntil > now()) return { ok: false, reason: 'locked', lockedUntil };
+    if (given === pin) {
+      failures = 0;
+      lockedUntil = 0;
+      return { ok: true };
+    }
+    failures++;
+    const extra = failures - 5;
+    lockedUntil = extra > 0 ? now() + Math.min(15 * 60_000, 30_000 * 2 ** (extra - 1)) : 0;
+    return { ok: false, reason: 'wrong', failures, lockedUntil: lockedUntil || null };
+  };
 }
 
 export interface DevServer extends RunningServer {
@@ -77,7 +106,12 @@ export async function startDevServer(o: DevServerOptions): Promise<DevServer> {
   const base = nodePlatform(tmpDir);
   const platform: Platform = { ...base, writeTempFile: base.writeTempFile.bind(base), htmlToPdf: (html, name) => pdf.htmlToPdf(html, name) };
 
-  const pairing = createPairingStore(db, { randomBytes: rng, fixedCode: o.pairingCode });
+  const pairing = createPairingStore(db, {
+    randomBytes: rng,
+    fixedCode: o.pairingCode,
+    ...(o.idleMinutes && o.idleMinutes > 0 ? { idleMinutes: o.idleMinutes } : {}),
+  });
+  const pin = o.pin === undefined ? DEFAULT_DEV_PIN : o.pin;
   const handler = createHttpHandler({
     engine,
     platform,
@@ -86,6 +120,7 @@ export async function startDevServer(o: DevServerOptions): Promise<DevServer> {
     devCorsOrigin: o.devCorsOrigin,
     randomBytes: rng,
     fileSize: async (p) => (await fsp.stat(p)).size,
+    ...(pin ? { verifyPin: createDevPinCheck(pin) } : {}),
     onError: (e, req) => log(`[devserver] ${req.method} ${req.path} unexpected error: ${(e as Error)?.stack ?? String(e)}`),
   });
 

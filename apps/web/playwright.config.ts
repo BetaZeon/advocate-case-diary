@@ -8,7 +8,7 @@ const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${PORT}`;
 
 /**
  * E2E against the phone simulator (apps/devserver) serving the static export (apps/web/out) + /api on :8787, with
- * fresh seeded demo data in e2e/.tmp/devdata and the fixed pairing code 123456.
+ * fresh seeded demo data in e2e/.tmp/devdata, the fixed pairing code 123456 and the simulated app PIN 2580.
  *   pnpm --filter web e2e                 builds the export first
  *   E2E_SKIP_BUILD=1 pnpm --filter web e2e  reuses an existing out/
  * Tests are self-contained (unique names) and run serially because some assert on global counts.
@@ -37,7 +37,7 @@ export default defineConfig({
   webServer: {
     command: `${build}pnpm --filter devserver start --fresh --static "${outDir}" --data "${dataDir}"`,
     cwd: here,
-    env: { CMS_DEV_PAIRING_CODE: '123456', PORT: String(PORT) },
+    env: { CMS_DEV_PAIRING_CODE: '123456', CMS_DEV_PIN: '2580', PORT: String(PORT) },
     url: `${baseURL}/api/health`,
     reuseExistingServer: !process.env.CI,
     timeout: 300_000,

@@ -18,6 +18,12 @@ import { EngineError, isEngineError, type Engine, type Platform, type RandomByte
 import type { HttpRequest, HttpResponse } from './types';
 import { contentDisposition, INLINE_SAFE_MIME, isAllowedHost, summarizeUserAgent, utf8Length } from './util';
 
+/** Result of checking the phone's app PIN (same shape as the mobile PinVault.verify). */
+export type VerifyPinResult =
+  | { ok: true }
+  | { ok: false; reason: 'wrong' | 'locked' | 'not_set'; lockedUntil?: number | null; failures?: number };
+export type VerifyPin = (pin: string) => Promise<VerifyPinResult>;
+
 export interface HttpHandlerOptions {
   engine: Engine;
   platform: Platform;
@@ -33,6 +39,12 @@ export interface HttpHandlerOptions {
   onError?: (err: unknown, req: HttpRequest) => void;
   /** Max long-poll wait in seconds (default 25). */
   maxWaitSeconds?: number;
+  /**
+   * Checks the phone's app PIN (phone: pinVault.verify, which shares the app's PIN failure counter and lockout).
+   * Enables "Remember this laptop": remembered tokens lock after the idle timeout and POST /api/unlock reopens them.
+   * Absent → /api/unlock is 404 and `remember` is ignored (every token expires after the idle timeout).
+   */
+  verifyPin?: VerifyPin;
 }
 
 export interface HttpHandler {
@@ -60,6 +72,9 @@ const SECURITY_HEADERS: Record<string, string> = {
   'X-Frame-Options': 'DENY',
 };
 const JSON_TYPE = 'application/json; charset=utf-8';
+/** `detail` of the 401 a remembered-but-locked token gets: the portal shows its PIN screen instead of /pair. */
+export const LOCKED_DETAIL = 'LOCKED';
+const PIN_RE = /^\d{4,12}$/;
 
 class HttpError extends Error {
   constructor(
@@ -67,6 +82,7 @@ class HttpError extends Error {
     readonly code: EngineErrorCode,
     message: string,
     readonly headers: Record<string, string> = {},
+    readonly detail?: string,
   ) {
     super(message);
   }
@@ -142,15 +158,31 @@ export function createHttpHandler(opts: HttpHandlerOptions): HttpHandler {
     const m = /^Bearer\s+([A-Za-z0-9_-]{20,200})\s*$/i.exec(h);
     return m ? m[1]! : null;
   };
-  const requireAuth = (req: HttpRequest) => {
+  const notPaired = () =>
+    new HttpError(401, 'AUTH', 'Not paired or the session has expired. Pair this browser again.', { 'WWW-Authenticate': 'Bearer' });
+  const lockedError = (message = 'This laptop is locked. Enter your app PIN to continue.') =>
+    new HttpError(401, 'AUTH', message, { 'WWW-Authenticate': 'Bearer' }, LOCKED_DETAIL);
+  /** Valid token → device. A locked remembered token is 401 LOCKED unless `allowLocked` (unlock, lock, logout). */
+  const requireAuth = (req: HttpRequest, o: { allowLocked?: boolean } = {}) => {
     const token = bearer(req);
-    const device = token ? pairing.verify(token, req.remoteAddress || null) : null;
-    if (!token || !device) {
-      throw new HttpError(401, 'AUTH', 'Not paired or the session has expired. Pair this browser again.', {
-        'WWW-Authenticate': 'Bearer',
-      });
-    }
-    return { token, device };
+    if (!token) throw notPaired();
+    const r = pairing.authenticate(token, req.remoteAddress || null);
+    // Without a PIN check a remembered token cannot be unlocked, so it simply expires like an ordinary one.
+    if (r.status === 'invalid' || (r.status === 'locked' && !opts.verifyPin)) throw notPaired();
+    if (r.status === 'locked' && !o.allowLocked) throw lockedError();
+    return { token, device: r.device, locked: r.status === 'locked' };
+  };
+
+  // One PIN check at a time across all browsers, so parallel guesses cannot race the failure counters.
+  let pinQueue: Promise<unknown> = Promise.resolve();
+  const serialPin = <T,>(fn: () => Promise<T>): Promise<T> => {
+    const run = pinQueue.then(fn, fn);
+    pinQueue = run.catch(() => undefined);
+    return run;
+  };
+  const minutesText = (secs: number) => {
+    const m = Math.max(1, Math.ceil(secs / 60));
+    return `${m} minute${m === 1 ? '' : 's'}`;
   };
 
   const pruneTickets = () => {
@@ -191,15 +223,67 @@ export function createHttpHandler(opts: HttpHandlerOptions): HttpHandler {
       }
       const name =
         typeof body.device_name === 'string' && body.device_name.trim() ? body.device_name : summarizeUserAgent(req.headers['user-agent']);
-      const { token } = pairing.pair(body.code, name, req.remoteAddress || null);
-      return ok({ token, idle_timeout_minutes: pairing.idleMinutes });
+      const trusted = body.remember === true && !!opts.verifyPin;
+      const { token, device } = pairing.pair(body.code, name, req.remoteAddress || null, { trusted });
+      return ok({ token, idle_timeout_minutes: pairing.idleMinutes, trusted_until: device.trusted_until ?? null });
     }
 
     if (path === '/api/logout') {
       want('POST');
-      const { token } = requireAuth(req);
+      // allowed while locked: forgetting a laptop only ever removes access
+      const { token } = requireAuth(req, { allowLocked: true });
       pairing.revoke(token);
       return ok(null);
+    }
+
+    if (path === '/api/lock') {
+      want('POST');
+      const { token } = requireAuth(req, { allowLocked: true });
+      return ok({ locked: pairing.lock(token) });
+    }
+
+    if (path === '/api/unlock') {
+      if (!opts.verifyPin) throw new HttpError(404, 'NOT_FOUND', 'Not found.');
+      const verifyPin = opts.verifyPin;
+      want('POST');
+      const first = requireAuth(req, { allowLocked: true });
+      if (!first.device.trusted_until) {
+        throw new HttpError(400, 'VALIDATION', 'This browser is not remembered. Use a pairing code instead.');
+      }
+      const body = parseObject(req);
+      const pin = typeof body.pin === 'string' ? body.pin.trim() : '';
+      if (!PIN_RE.test(pin)) throw new HttpError(400, 'VALIDATION', 'Enter your app PIN (the numbers you use to open Case Diary on the phone).');
+      return serialPin(async () => {
+        // re-check after waiting in the queue: earlier wrong PINs may have revoked this token
+        const { token } = requireAuth(req, { allowLocked: true });
+        const r = await verifyPin(pin);
+        if (r.ok) {
+          const device = pairing.unlock(token, req.remoteAddress || null);
+          if (!device) throw notPaired();
+          return ok({ device });
+        }
+        if (r.reason === 'not_set') {
+          throw new HttpError(400, 'VALIDATION', 'Case Diary on your phone has no app PIN. Use a pairing code instead.', {}, 'NO_PIN');
+        }
+        const waitSecs = r.lockedUntil ? Math.ceil((r.lockedUntil - now().getTime()) / 1000) : 0;
+        if (r.reason === 'locked') {
+          const secs = Math.max(1, waitSecs);
+          throw new HttpError(429, 'TOO_MANY_ATTEMPTS', `Too many wrong PINs. Try again in ${minutesText(secs)}.`, { 'Retry-After': String(secs) });
+        }
+        // wrong PIN
+        const f = pairing.recordUnlockFailure(token);
+        if (f.revoked) {
+          throw new HttpError(401, 'AUTH', 'Too many wrong PINs. This laptop is no longer remembered. Use a pairing code from your phone.', {
+            'WWW-Authenticate': 'Bearer',
+          });
+        }
+        if (waitSecs > 0) {
+          throw new HttpError(429, 'TOO_MANY_ATTEMPTS', `Wrong PIN. Try again in ${minutesText(waitSecs)}.`, { 'Retry-After': String(waitSecs) });
+        }
+        pairing.lock(token); // a wrong PIN locks the token on the phone too, if only the browser had locked it
+        const left = f.remaining;
+        throw lockedError(`Wrong PIN. ${left > 0 && left <= 3 ? `${left} ${left === 1 ? 'try' : 'tries'} left.` : 'Please try again.'}`);
+      });
     }
 
     if (path === '/api/session') {
@@ -361,7 +445,7 @@ export function createHttpHandler(opts: HttpHandlerOptions): HttpHandler {
   }
 
   function toErrorResponse(e: unknown, req: HttpRequest): HttpResponse {
-    if (e instanceof HttpError) return json(e.status, errorBody(e.code, e.message), e.headers);
+    if (e instanceof HttpError) return json(e.status, errorBody(e.code, e.message, e.detail), e.headers);
     if (isEngineError(e)) {
       const err = e as EngineError;
       const status = ERROR_STATUS[err.code] ?? 500;

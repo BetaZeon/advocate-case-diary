@@ -18,6 +18,7 @@ import {
   type CmsClient,
   type DocumentUrlOptions,
   type ExportedFile,
+  type PairOptions,
   type PairResult,
   type TransportUploadParams,
 } from './client';
@@ -33,8 +34,11 @@ export interface KeyValueStorage {
 export interface HttpClientOptions {
   /** API origin, e.g. 'http://192.168.43.1:8080' (dev: NEXT_PUBLIC_API_BASE). Default '' = same origin. */
   baseUrl?: string;
-  /** Where the bearer token is kept. Default: sessionStorage when available, else memory. */
+  /** Where an ordinary (this-session-only) token is kept. Default: sessionStorage when available, else memory. */
   storage?: KeyValueStorage;
+  /** Where a remembered token ("Remember this laptop") is kept. Default: localStorage when available, else memory.
+   *  On load the token is read from here first, then from `storage`. */
+  persistentStorage?: KeyValueStorage;
   /** Storage key for the token. Default 'cms.phone.token'. */
   tokenKey?: string;
   /** Custom fetch (tests). Default globalThis.fetch. */
@@ -78,9 +82,9 @@ function memoryStorage(): KeyValueStorage {
   };
 }
 
-function defaultStorage(): KeyValueStorage {
+function defaultStorage(kind: 'sessionStorage' | 'localStorage' = 'sessionStorage'): KeyValueStorage {
   try {
-    const s = (globalThis as { sessionStorage?: KeyValueStorage }).sessionStorage;
+    const s = (globalThis as { sessionStorage?: KeyValueStorage; localStorage?: KeyValueStorage })[kind];
     if (s) {
       const probe = '__cms_probe__';
       s.setItem(probe, '1');
@@ -158,7 +162,8 @@ interface SendOptions {
 
 export function createHttpClient(options: HttpClientOptions = {}): HttpCmsClient {
   const baseUrl = (options.baseUrl ?? '').replace(/\/+$/, '');
-  const storage = options.storage ?? defaultStorage();
+  const storage = options.storage ?? defaultStorage('sessionStorage');
+  const persistent = options.persistentStorage ?? defaultStorage('localStorage');
   const tokenKey = options.tokenKey ?? DEFAULT_TOKEN_KEY;
   // Cast: React Native's global fetch typing differs from lib.dom's (no URL input), which breaks the mobile typecheck.
   const doFetch = (options.fetch ?? ((input: RequestInfo, init?: RequestInit) => globalThis.fetch(input, init))) as typeof fetch;
@@ -168,20 +173,37 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpCmsClient
   const backoffInitial = options.backoff?.initialMs ?? 1000;
   const backoffMax = options.backoff?.maxMs ?? 30_000;
 
-  const readToken = (): string | null => {
+  const get = (s: KeyValueStorage): string | null => {
     try {
-      return storage.getItem(tokenKey);
+      return s.getItem(tokenKey);
     } catch {
       return null;
     }
   };
-  const writeToken = (t: string | null) => {
+  const remove = (s: KeyValueStorage) => {
     try {
-      if (t) storage.setItem(tokenKey, t);
-      else storage.removeItem(tokenKey);
+      s.removeItem(tokenKey);
     } catch {
       /* ignore */
     }
+  };
+  /** Remembered token (localStorage) first, then this tab's session token. */
+  const readToken = (): string | null => get(persistent) ?? get(storage);
+  const isRemembered = () => persistent !== storage && !!get(persistent);
+  /** null clears the token from BOTH storages. */
+  const writeToken = (t: string | null, remember = false) => {
+    if (!t) {
+      remove(persistent);
+      remove(storage);
+      return;
+    }
+    const [target, other] = remember ? [persistent, storage] : [storage, persistent];
+    try {
+      target.setItem(tokenKey, t);
+    } catch {
+      /* ignore */
+    }
+    if (other !== target) remove(other);
   };
 
   const authState = createAuthStateStore(readToken() ? 'unknown' : 'unpaired');
@@ -189,6 +211,15 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpCmsClient
   const unauthorized = () => {
     writeToken(null);
     authState.set('unpaired');
+  };
+  /** 401 handling: a remembered laptop that is only LOCKED keeps its token and waits for the PIN. */
+  const onUnauthorized = (err: CmsError) => {
+    if (err.detail === 'LOCKED' && readToken()) authState.set('locked');
+    else unauthorized();
+  };
+  /** Any successful authenticated call proves the token works — except while locked (only unlock leaves 'locked'). */
+  const onAuthOk = () => {
+    if (authState.get() !== 'locked') authState.set('paired');
   };
 
   const absoluteUrl = (path: string): string => {
@@ -248,10 +279,10 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpCmsClient
         /* ignore */
       }
       const err = errorFromResponse(res.status, text, res.headers.get('Retry-After'));
-      if (res.status === 401) unauthorized();
+      if (res.status === 401 && needAuth) onUnauthorized(err);
       throw err;
     }
-    if (needAuth) authState.set('paired');
+    if (needAuth) onAuthOk();
     return res;
   }
 
@@ -304,15 +335,16 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpCmsClient
     if (Xhr) {
       const r = await xhrUpload(absoluteUrl(path), headers, p.body, p.onProgress);
       if (r.status < 200 || r.status >= 300) {
-        if (r.status === 401) unauthorized();
-        throw errorFromResponse(r.status, r.text, r.retryAfter);
+        const err = errorFromResponse(r.status, r.text, r.retryAfter);
+        if (r.status === 401) onUnauthorized(err);
+        throw err;
       }
       try {
         result = (JSON.parse(r.text) as { data: UploadResult }).data;
       } catch (e) {
         throw new CmsError('UNKNOWN', undefined, { detail: 'Invalid JSON from /api/upload', status: r.status, cause: e });
       }
-      authState.set('paired');
+      onAuthOk();
     } else {
       const { Authorization: _a, ...rest } = headers;
       result = await sendJson<UploadResult>('POST', path, { body: p.body as BodyInit, headers: rest, timeoutMs: 0 });
@@ -344,7 +376,7 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpCmsClient
     const waitForPairing = () =>
       new Promise<void>((resolve) => {
         const unsub = authState.subscribe((s) => {
-          if (s !== 'unpaired') done();
+          if (s !== 'unpaired' && s !== 'locked') done();
         });
         const done = () => {
           unsub();
@@ -352,12 +384,12 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpCmsClient
           resolve();
         };
         wake = done;
-        if (readToken() && authState.get() !== 'unpaired') done();
+        if (readToken() && authState.get() !== 'unpaired' && authState.get() !== 'locked') done();
       });
 
     const loop = async () => {
       while (!stopped) {
-        if (!readToken() || authState.get() === 'unpaired') {
+        if (!readToken() || authState.get() === 'unpaired' || authState.get() === 'locked') {
           await waitForPairing();
           continue;
         }
@@ -389,7 +421,7 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpCmsClient
         } catch (e) {
           controller = null;
           if (stopped) return;
-          if (toCmsError(e).code === 'AUTH') continue; // token cleared → waitForPairing on next turn
+          if (toCmsError(e).code === 'AUTH') continue; // token cleared or locked → waitForPairing on next turn
           await sleep(delay);
           delay = Math.min(backoffMax, delay * 2);
         }
@@ -454,21 +486,60 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpCmsClient
       getState: (): AuthState => authState.get(),
       subscribe: (cb) => authState.subscribe(cb),
       isPaired: () => !!readToken() && authState.get() !== 'unpaired',
+      isRemembered,
 
-      async pair(code: string, deviceName?: string): Promise<PairResult> {
+      async pair(code: string, deviceNameOrOptions?: string | PairOptions, more?: PairOptions): Promise<PairResult> {
+        const o: PairOptions =
+          typeof deviceNameOrOptions === 'string' || deviceNameOrOptions === undefined
+            ? { ...more, deviceName: deviceNameOrOptions ?? more?.deviceName }
+            : { ...deviceNameOrOptions, ...more };
+        const deviceName = o.deviceName;
         const clean = code.replace(/[\s-]+/g, '');
         const len = PHONE_SERVER_DEFAULTS.pairingCodeLength;
         if (!new RegExp(`^\\d{${len}}$`).test(clean)) {
           throw new CmsError('VALIDATION', `Enter the ${len}-digit code shown on your phone.`, { fieldErrors: { code: [`Enter the ${len}-digit code`] } });
         }
-        const r = await sendJson<{ token: string; idle_timeout_minutes?: number }>('POST', '/api/pair', {
-          json: { code: clean, ...(deviceName?.trim() ? { device_name: deviceName.trim() } : {}) },
+        const r = await sendJson<{ token: string; idle_timeout_minutes?: number; trusted_until?: string | null }>('POST', '/api/pair', {
+          json: { code: clean, ...(deviceName?.trim() ? { device_name: deviceName.trim() } : {}), ...(o.remember ? { remember: true } : {}) },
           auth: false,
         });
         if (!r?.token) throw new CmsError('UNKNOWN', 'Pairing failed. Please try again.', { detail: 'no token in /api/pair response' });
-        writeToken(r.token);
+        // Keep it across browser restarts only when the phone actually granted a remembered token.
+        const remembered = !!o.remember && !!r.trusted_until;
+        writeToken(r.token, remembered);
         authState.set('paired');
-        return { idleTimeoutMinutes: r.idle_timeout_minutes ?? PHONE_SERVER_DEFAULTS.tokenIdleMinutes };
+        return {
+          idleTimeoutMinutes: r.idle_timeout_minutes ?? PHONE_SERVER_DEFAULTS.tokenIdleMinutes,
+          ...(remembered ? { rememberedUntil: r.trusted_until! } : {}),
+        };
+      },
+
+      async unlock(pin: string): Promise<void> {
+        const clean = String(pin ?? '').replace(/\s+/g, '');
+        if (!/^\d{4,12}$/.test(clean)) {
+          throw new CmsError('VALIDATION', 'Enter your app PIN — the numbers you use to open Case Diary on your phone.', {
+            fieldErrors: { pin: ['Enter your app PIN'] },
+          });
+        }
+        await sendJson('POST', '/api/unlock', { json: { pin: clean } });
+        authState.set('paired');
+      },
+
+      async lock(): Promise<void> {
+        if (!readToken()) {
+          unauthorized();
+          return;
+        }
+        if (!isRemembered()) {
+          await client.auth.logout();
+          return;
+        }
+        try {
+          await send('POST', '/api/lock', { json: {}, timeoutMs: 5000 });
+        } catch {
+          /* best effort: the phone locks it after its own idle timeout anyway */
+        }
+        if (readToken()) authState.set('locked');
       },
 
       async logout(): Promise<void> {
@@ -487,12 +558,16 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpCmsClient
           authState.set('unpaired');
           return 'unpaired';
         }
+        const wasLocked = authState.get() === 'locked';
         try {
           await sendJson('GET', '/api/session');
+          // The phone says the token is usable: this also ends a browser-only lock (e.g. another tab unlocked), but a
+          // request that started before this tab locked must not undo the lock.
+          if (wasLocked || authState.get() !== 'locked') authState.set('paired');
           return authState.get();
         } catch (e) {
           const err = toCmsError(e);
-          if (err.code === 'AUTH') return 'unpaired';
+          if (err.code === 'AUTH') return authState.get() === 'locked' ? 'locked' : 'unpaired';
           throw err;
         }
       },

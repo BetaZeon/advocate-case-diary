@@ -21,7 +21,10 @@ function memStorage(token?: string): KeyValueStorage & { map: Map<string, string
   return { map, getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, v), removeItem: (k) => void map.delete(k) };
 }
 
-function setup(handler: Handler, o: { token?: string | null; baseUrl?: string; xhr?: typeof XMLHttpRequest | null } = {}) {
+function setup(
+  handler: Handler,
+  o: { token?: string | null; remembered?: string; baseUrl?: string; xhr?: typeof XMLHttpRequest | null } = {},
+) {
   const calls: { url: URL; init: RequestInit; headers: Record<string, string>; body: unknown }[] = [];
   const fetchFn = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const url = new URL(String(input), 'http://same-origin.test');
@@ -32,14 +35,16 @@ function setup(handler: Handler, o: { token?: string | null; baseUrl?: string; x
     return handler(url, init);
   });
   const storage = memStorage(o.token === null ? undefined : (o.token ?? 'tok'));
+  const persistent = memStorage(o.remembered);
   const client = createHttpClient({
     baseUrl: o.baseUrl ?? BASE,
     storage,
+    persistentStorage: persistent,
     fetch: fetchFn as unknown as typeof fetch,
     XMLHttpRequest: o.xhr ?? null,
     backoff: { initialMs: 5, maxMs: 40 },
   });
-  return { client, calls, storage, fetchFn };
+  return { client, calls, storage, persistent, fetchFn };
 }
 
 afterEach(() => {
@@ -407,6 +412,133 @@ describe('createHttpClient: subscribeChanges (long-poll)', () => {
     const n = calls.length;
     await new Promise((r) => setTimeout(r, 50));
     expect(calls.length).toBe(n);
+    off();
+  });
+});
+
+describe('createHttpClient: remember this laptop', () => {
+  const lockedBody = { error: { code: 'AUTH', message: 'This laptop is locked. Enter your app PIN to continue.', detail: 'LOCKED' } };
+
+  it('pair({ remember }) asks the phone and stores the token in persistent storage only when granted', async () => {
+    const until = '2026-12-30T05:00:00.000Z';
+    const { client, calls, storage, persistent } = setup(() => json(200, { data: { token: 'REM', idle_timeout_minutes: 30, trusted_until: until } }), {
+      token: null,
+    });
+    await expect(client.auth.pair('123456', { remember: true, deviceName: 'Office' })).resolves.toEqual({ idleTimeoutMinutes: 30, rememberedUntil: until });
+    expect(calls[0]!.body).toEqual({ code: '123456', device_name: 'Office', remember: true });
+    expect(persistent.map.get(TOKEN_KEY)).toBe('REM');
+    expect(storage.map.has(TOKEN_KEY)).toBe(false);
+    expect(client.auth.isRemembered?.()).toBe(true);
+  });
+
+  it('remember not granted (phone without PIN check) → sessionStorage', async () => {
+    const { client, storage, persistent } = setup(() => json(200, { data: { token: 'S', idle_timeout_minutes: 30, trusted_until: null } }), { token: null });
+    await expect(client.auth.pair('123456', { remember: true })).resolves.toEqual({ idleTimeoutMinutes: 30 });
+    expect(storage.map.get(TOKEN_KEY)).toBe('S');
+    expect(persistent.map.has(TOKEN_KEY)).toBe(false);
+    expect(client.auth.isRemembered?.()).toBe(false);
+  });
+
+  it('pair without remember moves an old remembered token out of persistent storage', async () => {
+    const { client, storage, persistent } = setup(() => json(200, { data: { token: 'NEW', idle_timeout_minutes: 30 } }), { token: null, remembered: 'OLD' });
+    await client.auth.pair('123456', 'Laptop');
+    expect(storage.map.get(TOKEN_KEY)).toBe('NEW');
+    expect(persistent.map.has(TOKEN_KEY)).toBe(false);
+  });
+
+  it('reads the persistent token first on load', async () => {
+    const { client, calls } = setup(() => json(200, { data: { device: {} } }), { token: 'SESSION', remembered: 'REMEMBERED' });
+    expect(client.auth.getState()).toBe('unknown');
+    await client.auth.checkSession();
+    expect(calls[0]!.headers.Authorization).toBe('Bearer REMEMBERED');
+  });
+
+  it('401 LOCKED → state locked, token kept; other calls do not leave locked; unlock → paired', async () => {
+    let locked = true;
+    const { client, calls, persistent } = setup(
+      (url) => {
+        if (url.pathname === '/api/unlock') {
+          const pin = JSON.parse(String(calls.at(-1)!.init.body)).pin;
+          if (pin !== '2580') return json(401, { error: { code: 'AUTH', message: 'Wrong PIN. Please try again.', detail: 'LOCKED' } });
+          locked = false;
+          return json(200, { data: { device: {} } });
+        }
+        return locked ? json(401, lockedBody) : json(200, { data: { device: {} } });
+      },
+      { token: null, remembered: 'REM' },
+    );
+    const states: AuthState[] = [];
+    client.auth.subscribe((s) => states.push(s));
+    await expect(client.auth.checkSession()).resolves.toBe('locked');
+    await expect(client.session()).rejects.toMatchObject({ code: 'AUTH', detail: 'LOCKED' });
+    expect(client.auth.getState()).toBe('locked');
+    expect(persistent.map.get(TOKEN_KEY)).toBe('REM');
+    await expect(client.auth.unlock!('12')).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(client.auth.unlock!('1111')).rejects.toMatchObject({ code: 'AUTH', message: 'Wrong PIN. Please try again.' });
+    expect(client.auth.getState()).toBe('locked');
+    await client.auth.unlock!('2580');
+    expect(client.auth.getState()).toBe('paired');
+    expect(states).toEqual(['locked', 'paired']);
+  });
+
+  it('unlock: lockout → TOO_MANY_ATTEMPTS with retryAfterSeconds; revoked (401 without LOCKED) → unpaired, token gone', async () => {
+    let n = 0;
+    const { client, persistent } = setup(
+      () =>
+        ++n === 1
+          ? json(429, { error: { code: 'TOO_MANY_ATTEMPTS', message: 'Too many wrong PINs.' } }, { 'Retry-After': '60' })
+          : json(401, { error: { code: 'AUTH', message: 'Too many wrong PINs. This laptop is no longer remembered.' } }),
+      { token: null, remembered: 'REM' },
+    );
+    await expect(client.auth.unlock!('0000')).rejects.toMatchObject({ code: 'TOO_MANY_ATTEMPTS', retryAfterSeconds: 60 });
+    await expect(client.auth.unlock!('0000')).rejects.toMatchObject({ code: 'AUTH' });
+    expect(client.auth.getState()).toBe('unpaired');
+    expect(persistent.map.has(TOKEN_KEY)).toBe(false);
+  });
+
+  it('lock(): remembered → POST /api/lock and locked; ordinary → logout', async () => {
+    const r = setup(() => json(200, { data: { locked: true } }), { token: null, remembered: 'REM' });
+    await r.client.auth.lock!();
+    expect(r.calls.map((c) => c.url.pathname)).toEqual(['/api/lock']);
+    expect(r.client.auth.getState()).toBe('locked');
+    expect(r.persistent.map.get(TOKEN_KEY)).toBe('REM');
+
+    const o = setup(() => json(200, { data: null }), { token: 'T' });
+    await o.client.auth.lock!();
+    expect(o.calls.map((c) => c.url.pathname)).toEqual(['/api/logout']);
+    expect(o.client.auth.getState()).toBe('unpaired');
+    expect(o.storage.map.has(TOKEN_KEY)).toBe(false);
+  });
+
+  it('logout clears the token from both storages', async () => {
+    const { client, storage, persistent } = setup(() => json(200, { data: null }), { token: 'S', remembered: 'R' });
+    await client.auth.logout();
+    expect(storage.map.has(TOKEN_KEY)).toBe(false);
+    expect(persistent.map.has(TOKEN_KEY)).toBe(false);
+  });
+
+  it('long-poll pauses while locked and resumes after unlock', async () => {
+    let locked = false;
+    const { client, calls } = setup(
+      (url) => {
+        if (url.pathname === '/api/unlock') {
+          locked = false;
+          return json(200, { data: { device: {} } });
+        }
+        if (locked) return json(401, lockedBody);
+        if (url.pathname === '/api/call/get_change_version') return json(200, { data: 1 });
+        locked = true; // the first long-poll finds the laptop locked
+        return json(401, lockedBody);
+      },
+      { token: null, remembered: 'REM' },
+    );
+    const off = client.subscribeChanges(() => {});
+    await vi.waitFor(() => expect(client.auth.getState()).toBe('locked'));
+    const n = calls.length;
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls.length).toBe(n);
+    await client.auth.unlock!('2580');
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(n + 1));
     off();
   });
 });

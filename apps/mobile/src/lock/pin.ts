@@ -63,6 +63,11 @@ export const LOCK_KEYS = {
   recoveryOffered: 'cms_lock_recovery_offered',
   /** Set by "Erase and start again"; the first-run screen then shows how to restore a backup. Cleared by setup. */
   erased: 'cms_lock_erased',
+  /**
+   * Set by "Erase and start again" too, but survives setup: the next Google Drive restore must first confirm the
+   * phone's screen lock (when it has one). Cleared once confirmed.
+   */
+  restoreCheck: 'cms_lock_restore_check',
 } as const;
 
 // ---------------------------------------------------------------- recovery code
@@ -319,6 +324,16 @@ export class PinVault {
 
   async markErased(): Promise<void> {
     await this.d.store.set(LOCK_KEYS.erased, '1');
+    await this.d.store.set(LOCK_KEYS.restoreCheck, '1');
+  }
+
+  /** True after "Erase and start again" until the phone's screen lock is confirmed for a Google Drive restore. */
+  async needsRestoreCheck(): Promise<boolean> {
+    return (await this.d.store.get(LOCK_KEYS.restoreCheck)) === '1';
+  }
+
+  async clearRestoreCheck(): Promise<void> {
+    await this.d.store.remove(LOCK_KEYS.restoreCheck);
   }
 
   async wasErased(): Promise<boolean> {

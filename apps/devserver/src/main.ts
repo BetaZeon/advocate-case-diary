@@ -1,12 +1,14 @@
 /**
  * Phone simulator CLI.
  *   tsx src/main.ts [--fresh] [--data <dir>] [--static <dir>] [--port <n>] [--host <addr>] [--no-seed] [--verbose]
- * Env: PORT (8787), CMS_DEV_PAIRING_CODE (fixed 6-digit code), CMS_DEV_CORS_ORIGIN (e.g. http://localhost:3000).
+ * Env: PORT (8787), CMS_DEV_PAIRING_CODE (fixed 6-digit code), CMS_DEV_CORS_ORIGIN (e.g. http://localhost:3000),
+ *      CMS_DEV_PIN (simulated app PIN for "Remember this laptop" unlocks, default 2580; 'none' = no PIN check),
+ *      CMS_DEV_IDLE_MINUTES (token idle minutes, default 30).
  */
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { startDevServer } from './app';
+import { DEFAULT_DEV_PIN, startDevServer } from './app';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -36,6 +38,19 @@ if (code && !/^\d{6}$/.test(code)) {
   process.exit(2);
 }
 
+const pinEnv = process.env.CMS_DEV_PIN?.trim();
+if (pinEnv && pinEnv !== 'none' && !/^\d{4,6}$/.test(pinEnv)) {
+  console.error("CMS_DEV_PIN must be 4–6 digits (or 'none')");
+  process.exit(2);
+}
+const pin = pinEnv === 'none' ? null : pinEnv || undefined;
+const idleRaw = process.env.CMS_DEV_IDLE_MINUTES?.trim();
+const idleMinutes = idleRaw ? Number(idleRaw) : undefined;
+if (idleMinutes !== undefined && !(Number.isFinite(idleMinutes) && idleMinutes > 0)) {
+  console.error('CMS_DEV_IDLE_MINUTES must be a positive number');
+  process.exit(2);
+}
+
 const dataDir = resolve(values.data ?? resolve(repoRoot, '.devdata'));
 const staticDir = resolve(values.static ?? resolve(repoRoot, 'apps/web/out'));
 
@@ -49,6 +64,8 @@ const srv = await startDevServer({
   pairingCode: code,
   devCorsOrigin: process.env.CMS_DEV_CORS_ORIGIN?.trim() || undefined,
   verbose: values.verbose,
+  pin,
+  idleMinutes,
 });
 
 console.log('');
@@ -58,6 +75,7 @@ console.log(`  Static:   ${staticDir}`);
 for (const u of srv.urls) console.log(`  Portal:   ${u}`);
 if (process.env.CMS_DEV_CORS_ORIGIN) console.log(`  CORS:     ${process.env.CMS_DEV_CORS_ORIGIN}`);
 console.log(`  Pairing code: ${srv.pairing.currentCode()}${code ? ' (fixed)' : ''}`);
+console.log(`  App PIN (unlock remembered laptops): ${pin === null ? 'off' : (pin ?? DEFAULT_DEV_PIN)}`);
 console.log('');
 
 let stopping = false;

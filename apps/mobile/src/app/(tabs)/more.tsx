@@ -7,6 +7,8 @@ import { showDialog } from '@/components/Dialog';
 import { Screen } from '@/components/Screen';
 import { ListGroup, ListRow, SectionTitle } from '@/components/ui';
 import { confirmLoadSampleData } from '@/features/sample/sampleData';
+import { nudgeShortLabel } from '@/lib/backupNudge';
+import { useBackupNudge } from '@/lib/useBackupNudge';
 import { useLock } from '@/lock/LockProvider';
 import { colors, font, lineHeight, radius, spacing, touch } from '@/theme';
 import { usePortal } from '@/webPortal';
@@ -16,6 +18,7 @@ export default function MoreScreen() {
   const dash = useDashboard();
   const portal = usePortal();
   const lock = useLock();
+  const { raw: nudge } = useBackupNudge(); // the dot ignores "Remind me tomorrow"
   const go = (href: Href) => () => router.push(href);
   const empty = dash.data?.counts.total === 0;
   const version = Constants.expoConfig?.version ?? '1.0.0';
@@ -58,7 +61,22 @@ export default function MoreScreen() {
 
         <SectionTitle title="Safety and laptop" />
         <ListGroup>
-          <ListRow icon="cloud-upload-outline" label="Backup and restore" description="Keep a safe copy of all your cases." onPress={go('/backup' as Href)} />
+          <View>
+            <ListRow
+              icon="cloud-upload-outline"
+              label="Backup and restore"
+              description={nudge ? (nudge.kind === 'stale' ? 'Your last Google Drive backup is old.' : 'Your cases are not backed up yet.') : 'Keep a safe copy of all your cases.'}
+              detail={nudge ? nudgeShortLabel(nudge) : undefined}
+              onPress={go('/backup' as Href)}
+            />
+            {nudge ? (
+              <View pointerEvents="none" style={styles.dotLane} testID="backup-warning-dot">
+                <View style={styles.dotBox}>
+                  <View style={[styles.dot, { backgroundColor: nudge.level === 'danger' ? colors.danger : colors.warning }]} />
+                </View>
+              </View>
+            ) : null}
+          </View>
           <ListRow
             icon="laptop-outline"
             label="Web portal"
@@ -105,5 +123,9 @@ const styles = StyleSheet.create({
   name: { fontSize: font.title, lineHeight: lineHeight.title, fontWeight: '700', color: colors.text },
   detail: { fontSize: font.body, color: colors.textSecondary },
   edit: { fontSize: font.body, fontWeight: '600', color: colors.primary, marginTop: spacing.xs },
+  // warning dot on the top-right of the Backup row icon (the icon is 40×40, vertically centred, after spacing.lg)
+  dotLane: { position: 'absolute', left: spacing.lg, top: 0, bottom: 0, width: 40, justifyContent: 'center' },
+  dotBox: { width: 40, height: 40 },
+  dot: { position: 'absolute', top: -2, right: -2, width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: colors.surface },
   version: { textAlign: 'center', color: colors.textMuted, fontSize: font.caption, marginTop: spacing.lg },
 });

@@ -2,6 +2,7 @@ import { reportRequestSchema, type EngineArgs, type EngineMethodName, type Engin
 import { migrate } from '../db/schema';
 import { renderReportFile } from '../reports/export';
 import { EngineError, type CreateEngineOptions, type Engine, type EngineMethods, type Platform } from '../types';
+import * as backupStatus from './backup-status';
 import { type Ctx, createCtx } from './context';
 import * as cases from './cases';
 import * as companies from './companies';
@@ -65,6 +66,9 @@ const METHODS: Impl = {
   update_profile: st.updateProfile,
   // sync
   get_change_version: (ctx) => ctx.changeVersion(),
+  // backup health
+  set_backup_status: backupStatus.setBackupStatus,
+  get_backup_status: (ctx) => backupStatus.getBackupStatus(ctx),
 };
 
 export const ENGINE_METHOD_NAMES = Object.keys(METHODS) as EngineMethodName[];

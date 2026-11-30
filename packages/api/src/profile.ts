@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Profile } from '@cms/shared';
-import type { AuthState, CmsClient, PairResult } from './client';
+import type { AuthState, CmsClient, PairOptions, PairResult } from './client';
+import { CmsError } from './errors';
 import { parseOrThrow, toCmsError } from './errors';
 import { call } from './internal';
 
@@ -13,12 +14,34 @@ export function getAuthState(client: CmsClient): AuthState {
 
 /** http: pair this browser with the 6-digit code shown on the phone. VALIDATION for a malformed code, AUTH for a wrong
  *  one, TOO_MANY_ATTEMPTS when pairing is locked (err.retryAfterSeconds). */
-export async function pair(client: CmsClient, code: string, deviceName?: string): Promise<PairResult> {
+export async function pair(client: CmsClient, code: string, deviceNameOrOptions?: string | PairOptions): Promise<PairResult> {
   try {
-    return await client.auth.pair(code, deviceName);
+    return await client.auth.pair(code, deviceNameOrOptions);
   } catch (e) {
     throw toCmsError(e);
   }
+}
+
+/** http: unlock a remembered laptop with the phone's app PIN. AUTH = wrong PIN (still locked; detail 'LOCKED') or
+ *  forgotten after too many wrong PINs (state 'unpaired'); TOO_MANY_ATTEMPTS = PIN lockout (err.retryAfterSeconds). */
+export async function unlock(client: CmsClient, pin: string): Promise<void> {
+  if (!client.auth.unlock) throw new CmsError('VALIDATION', 'Unlocking with the app PIN is only used by the web portal.');
+  try {
+    await client.auth.unlock(pin);
+  } catch (e) {
+    throw toCmsError(e);
+  }
+}
+
+/** http: lock a remembered laptop now (it then needs the app PIN); an ordinary session is disconnected. */
+export async function lock(client: CmsClient): Promise<void> {
+  if (client.auth.lock) await client.auth.lock();
+  else await client.auth.logout();
+}
+
+/** http: is this browser's token a remembered one ("Remember this laptop")? */
+export function isRemembered(client: CmsClient): boolean {
+  return client.auth.isRemembered?.() ?? false;
 }
 
 /** http: revoke this browser's token (best effort) and forget it. local: no-op. */

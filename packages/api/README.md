@@ -29,7 +29,8 @@ const client = createLocalClient(engine, {
 import { createHttpClient } from '@cms/api/http';
 const client = createHttpClient({
   baseUrl: process.env.NEXT_PUBLIC_API_BASE ?? '', // '' = same origin (production: the phone serves the portal)
-  // storage: sessionStorage by default (memory fallback). tokenKey: 'cms.phone.token'
+  // storage: sessionStorage by default (memory fallback); persistentStorage: localStorage (remembered tokens).
+  // tokenKey: 'cms.phone.token'
   // fetch, XMLHttpRequest (null = always fetch), requestTimeoutMs (60 s), longPollSeconds (25), backoff {initialMs 1000, maxMs 30000}
 });
 ```
@@ -37,8 +38,15 @@ const client = createHttpClient({
   token and emits `'unpaired'`, so the portal should go to `/pair`. A successful authenticated request sets `'paired'`.
 - `client.auth.pair(code, deviceName?)`: the code must have 6 digits (spaces and dashes are ignored). A malformed code
   throws VALIDATION locally, a wrong code AUTH, and a locked pairing TOO_MANY_ATTEMPTS (`err.retryAfterSeconds`).
-- `client.auth.logout()`: sends `POST /api/logout` (best effort) and forgets the token.
-- `client.auth.checkSession()`: calls `GET /api/session` and returns `'paired'` or `'unpaired'`. It throws NETWORK when
+- `client.auth.pair(code, { deviceName?, remember? })`: with `remember` the phone issues a remembered token (30 days)
+  that is kept in `localStorage`; otherwise (or when the phone does not grant it) in `sessionStorage`. On load the
+  token is read from `localStorage` first, then `sessionStorage`.
+- `'locked'`: a 401 with `detail: 'LOCKED'` (a remembered laptop that was idle) keeps the token and emits `'locked'`;
+  only `client.auth.unlock(pin)` (`POST /api/unlock`, hook `useUnlock`) or a successful `checkSession()` leave it.
+  While locked the long-poll pauses. `client.auth.lock()` locks a remembered laptop now (`POST /api/lock`) or
+  disconnects an ordinary one. `client.auth.isRemembered()`.
+- `client.auth.logout()`: sends `POST /api/logout` (best effort) and forgets the token (both storages).
+- `client.auth.checkSession()`: calls `GET /api/session` and returns `'paired'`, `'unpaired'` or `'locked'`. It throws NETWORK when
   the phone cannot be reached.
 - `client.health()` (no auth), `client.session()` (returns the `PairedDevice`), `client.absoluteUrl(path)`.
 - Methods not in `HTTP_ALLOWED_METHODS` are refused locally with NOT_FOUND.

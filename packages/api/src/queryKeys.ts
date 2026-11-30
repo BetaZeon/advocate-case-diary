@@ -63,6 +63,9 @@ export const queryKeys = {
 
   settings: () => ['cms', 'settings'] as const,
 
+  /** Backup health the phone reported (engine get_backup_status). */
+  backupStatus: () => ['cms', 'backupStatus'] as const,
+
   reports: {
     all: ['cms', 'reports'] as const,
     data: (params: ReportParams) => ['cms', 'reports', 'data', params] as const,

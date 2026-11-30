@@ -77,13 +77,15 @@ test.describe('pairing', () => {
     await page.getByLabel('Pairing code').fill(PAIRING_CODE);
     await page.getByRole('button', { name: 'Connect' }).click();
     await page.waitForURL('**/dashboard/');
-    const token = await page.evaluate((k) => sessionStorage.getItem(k), TOKEN_KEY);
+    // "Remember this laptop" is ticked by default → the token is in localStorage
+    const token = await page.evaluate((k) => localStorage.getItem(k) ?? sessionStorage.getItem(k), TOKEN_KEY);
     expect(token).toBeTruthy();
 
     await page.getByRole('button', { name: 'Disconnect' }).click();
     await page.waitForURL(/\/pair\/?\?reason=logout/);
     await expect(page.getByText('This browser is disconnected from your phone.')).toBeVisible();
-    expect(await page.evaluate((k) => sessionStorage.getItem(k), TOKEN_KEY)).toBeNull();
+    // cleared from both storages
+    expect(await page.evaluate((k) => [sessionStorage.getItem(k), localStorage.getItem(k)], TOKEN_KEY)).toEqual([null, null]);
     // the token is revoked on the phone
     const res = await page.request.get('/api/session', { headers: { Authorization: `Bearer ${token}` } });
     expect(res.status()).toBe(401);

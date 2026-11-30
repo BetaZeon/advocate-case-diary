@@ -191,6 +191,27 @@ describe('devserver smoke', () => {
     assert.ok(v2 >= v1);
   });
 
+  it('remember this laptop: lock → 401 LOCKED → wrong PIN → unlock with CMS_DEV_PIN', async () => {
+    const saved = token;
+    const p = await api('/api/pair', { method: 'POST', json: { code: CODE, remember: true } });
+    assert.equal(p.status, 200);
+    const pd = ((await p.json()) as any).data;
+    assert.ok(pd.trusted_until, 'trusted_until set');
+    token = pd.token;
+    assert.deepEqual(((await (await api('/api/lock', { method: 'POST', json: {} })).json()) as any).data, { locked: true });
+    const locked = await api('/api/session');
+    assert.equal(locked.status, 401);
+    assert.equal(((await locked.json()) as any).error.detail, 'LOCKED');
+    const wrong = await api('/api/unlock', { method: 'POST', json: { pin: '0000' } });
+    assert.equal(wrong.status, 401);
+    assert.match(((await wrong.json()) as any).error.message, /Wrong PIN/);
+    const ok = await api('/api/unlock', { method: 'POST', json: { pin: process.env.CMS_DEV_PIN ?? '2580' } });
+    assert.equal(ok.status, 200);
+    assert.equal((await api('/api/session')).status, 200);
+    assert.equal((await api('/api/logout', { method: 'POST' })).status, 200);
+    token = saved;
+  });
+
   it('logout revokes the token', async () => {
     assert.equal((await api('/api/logout', { method: 'POST' })).status, 200);
     assert.equal((await api('/api/session')).status, 401);

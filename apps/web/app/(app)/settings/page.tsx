@@ -134,9 +134,12 @@ function ConnectionInfo() {
         ))}
       </dl>
       <p className="text-text-secondary">
-        All case data and documents are stored on your phone. This browser keeps only a temporary key for this tab; it is
-        disconnected after {PHONE_SERVER_DEFAULTS.tokenIdleMinutes} minutes without activity, or when you click Disconnect. To
-        remove this computer for good, use the phone’s Web portal screen.
+        All case data and documents are stored on your phone. Normally this browser keeps only a temporary key for this tab;
+        it is disconnected after {PHONE_SERVER_DEFAULTS.tokenIdleMinutes} minutes without activity, or when you click
+        Disconnect. If you chose “Remember this laptop”, the key is kept for {PHONE_SERVER_DEFAULTS.trustedDays} days and,
+        after {PHONE_SERVER_DEFAULTS.tokenIdleMinutes} minutes without activity, Case Diary asks for your app PIN instead of
+        a new code. Click Disconnect to make this laptop forget it. To remove this computer for good, use the phone’s Web
+        portal screen.
       </p>
     </div>
   );

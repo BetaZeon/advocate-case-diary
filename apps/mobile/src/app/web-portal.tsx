@@ -3,7 +3,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
-import { formatDateTime, type PairedDevice } from '@cms/shared';
+import { formatDate, formatDateTime, type PairedDevice } from '@cms/shared';
 import { showDialog } from '@/components/Dialog';
 import { Screen } from '@/components/Screen';
 import { Button, Card, InlineError, SectionTitle } from '@/components/ui';
@@ -73,7 +73,7 @@ export default function WebPortalScreen() {
   };
 
   const disconnect = (d: PairedDevice) =>
-    showDialog(`Disconnect ${d.name}?`, 'That laptop will need to type the pairing code again to open Case Diary.', [
+    showDialog(`Disconnect ${d.name}?`, 'That laptop will need to type the pairing code again to open Case Diary, even if it was remembered.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Disconnect laptop', style: 'destructive', onPress: () => (portal.disconnect(d.id), refresh()) },
     ]);
@@ -178,6 +178,12 @@ export default function WebPortalScreen() {
                       <View style={{ flex: 1 }}>
                         <Text style={styles.deviceName}>{d.name}</Text>
                         <Text style={styles.muted}>Last used {formatDateTime(d.last_seen_at)}</Text>
+                        {d.trusted_until ? (
+                          <View style={styles.remembered} testID="device-remembered">
+                            <Ionicons name="shield-checkmark-outline" size={18} color={colors.success} />
+                            <Text style={styles.rememberedText}>Remembered until {formatDate(d.trusted_until)}</Text>
+                          </View>
+                        ) : null}
                       </View>
                     </View>
                     <Button title="Disconnect" icon="close-circle-outline" variant="secondary" destructive compact onPress={() => disconnect(d)} />
@@ -198,7 +204,8 @@ export default function WebPortalScreen() {
           <Button title="Allow running in background" icon="battery-charging-outline" variant="secondary" fullWidth onPress={() => void openBatterySettings()} />
           <Text style={styles.tip}>
             The portal keeps running while the app is locked{lockStatus ? ` (the app is ${lockStatus === 'unlocked' ? 'unlocked' : 'locked'} now)` : ''}. The laptop
-            signs out after 30 minutes without use.
+            signs out after 30 minutes without use. A laptop that was “remembered” stays connected for 30 days: after 30 minutes without use it asks
+            for your app PIN instead of a new code. Use Disconnect to make it forget.
           </Text>
         </Card>
       </ScrollView>
@@ -223,5 +230,7 @@ const styles = StyleSheet.create({
   deviceBorder: { borderBottomWidth: 1, borderBottomColor: colors.border },
   deviceTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   deviceName: { fontSize: font.bodyLarge, fontWeight: '600', color: colors.text },
+  remembered: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.xs },
+  rememberedText: { color: colors.success, fontSize: font.caption, fontWeight: '600', flexShrink: 1 },
   tip: { color: colors.text, fontSize: font.body, lineHeight: lineHeight.body },
 });

@@ -1,10 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
+import { setDriveRestoreGuard } from '@/backup/driveBackup';
 import { InactivityMonitor, type AppStateName } from '@/session/inactivity';
 import { LOCK_IDLE_TIMEOUT_MS, type ResetTicket, type StartResetResult, type VerifyResult } from './pin';
 import { eraseEverything } from './eraseApp';
 import { RecoveryOfferModal } from './RecoveryOffer';
+import { driveRestoreGate, SCREEN_LOCK_FAILED_TEXT } from './restoreChoices';
 import { pinVault } from './vault';
 
 export type LockStatus = 'loading' | 'setup' | 'locked' | 'unlocked';
@@ -24,6 +26,11 @@ export interface LockApi {
   deviceLockAvailable(): Promise<boolean>;
   /** Show the phone's own screen-lock prompt. */
   verifyWithDevice(promptMessage?: string): Promise<boolean>;
+  /**
+   * Before a Google Drive restore: after "Erase and start again", asks for the phone's screen lock (when it has one).
+   * Resolves true when the restore may go ahead. Also enforced inside restoreFromDrive.
+   */
+  confirmDriveRestore(): Promise<boolean>;
   /** Forgotten PIN, step 1. */
   startResetWithDevice(): Promise<StartResetResult | { ok: false; reason: 'device_failed' }>;
   startResetWithCode(code: string): Promise<StartResetResult>;
@@ -80,6 +87,14 @@ async function verifyWithDevice(promptMessage = 'Verify it’s you'): Promise<bo
   }
 }
 
+async function confirmDriveRestore(): Promise<boolean> {
+  const gate = driveRestoreGate({ erasedBefore: await pinVault.needsRestoreCheck(), screenLockAvailable: await deviceLockAvailable() });
+  if (gate === 'allow') return true;
+  const ok = await verifyWithDevice('Confirm it’s you to bring back your data');
+  if (ok) await pinVault.clearRestoreCheck();
+  return ok;
+}
+
 async function biometricsUsable(): Promise<boolean> {
   try {
     return (await LocalAuthentication.hasHardwareAsync()) && (await LocalAuthentication.isEnrolledAsync());
@@ -114,6 +129,14 @@ export function LockProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // Every Google Drive restore (first-run setup or More → Backup) goes through the erased-phone screen-lock check.
+  useEffect(() => {
+    setDriveRestoreGuard(async () => {
+      if (!(await confirmDriveRestore())) throw new Error(SCREEN_LOCK_FAILED_TEXT);
+    });
+    return () => setDriveRestoreGuard(null);
   }, []);
 
   const [monitor] = useState(
@@ -228,6 +251,7 @@ export function LockProvider({ children }: { children: ReactNode }) {
       erased,
       deviceLockAvailable,
       verifyWithDevice,
+      confirmDriveRestore,
       startResetWithDevice: () => pinVault.startResetWithDeviceAuth(() => verifyWithDevice()),
       startResetWithCode: (c) => pinVault.startResetWithRecoveryCode(c),
       completeReset,

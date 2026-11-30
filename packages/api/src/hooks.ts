@@ -18,6 +18,8 @@ import {
 import type {
   AppNotification,
   AppSettings,
+  BackupStatusInfo,
+  BackupStatusInput,
   CaseAction,
   CaseActivity,
   CaseListItem,
@@ -43,6 +45,7 @@ import * as documents from './documents';
 import { getDashboard } from './dashboard';
 import * as notifications from './notifications';
 import * as settings from './settings';
+import * as backup from './backup';
 import * as reports from './reports';
 
 // ---------------------------------------------------------------- context
@@ -136,7 +139,8 @@ function useCmsMutation<TData, TVars>(
 
 // ---------------------------------------------------------------- auth / pairing / profile
 
-/** Reactive auth state: local 'unlocked'; http 'unknown' | 'unpaired' | 'paired' (any 401 → 'unpaired'). */
+/** Reactive auth state: local 'unlocked'; http 'unknown' | 'unpaired' | 'paired' | 'locked' (401 → 'unpaired'; 401 with
+ *  detail 'LOCKED' → 'locked': a remembered laptop waiting for the app PIN, see useUnlock). */
 export function useAuthState(): AuthState {
   const client = useCmsClient();
   const subscribe = useCallback((cb: () => void) => client.auth.subscribe(() => cb()), [client]);
@@ -147,12 +151,14 @@ export function useAuthState(): AuthState {
 export interface PairVars {
   code: string;
   deviceName?: string;
+  /** "Remember this laptop for 30 days" (token in localStorage; locks instead of expiring). */
+  remember?: boolean;
 }
 
 /** http: pair with the code shown on the phone. Clears the query cache so nothing from a previous pairing lingers. */
 export function usePair(options?: CmsMutationOptions<PairResult, PairVars>) {
   return useCmsMutation(
-    (c, v: PairVars) => auth.pair(c, v.code, v.deviceName),
+    (c, v: PairVars) => auth.pair(c, v.code, { deviceName: v.deviceName, remember: v.remember }),
     (qc) => {
       qc.clear();
     },
@@ -167,6 +173,16 @@ export function useLogout(options?: CmsMutationOptions<void, void>) {
     (qc) => {
       qc.clear();
     },
+    options,
+  );
+}
+
+/** http: unlock a remembered laptop with the phone's app PIN; on success every query is refetched (they may have
+ *  failed with AUTH/LOCKED while locked). */
+export function useUnlock(options?: CmsMutationOptions<void, { pin: string }>) {
+  return useCmsMutation(
+    (c, v: { pin: string }) => auth.unlock(c, v.pin),
+    (qc) => qc.invalidateQueries(),
     options,
   );
 }
@@ -476,6 +492,24 @@ export function useUpdateSettings(options?: CmsMutationOptions<AppSettings, sett
       qc.setQueryData(queryKeys.settings(), data);
       // thresholds change is_overdue / days-based figures everywhere
       await invalidateCaseRelated(qc);
+    },
+    options,
+  );
+}
+
+// ---------------------------------------------------------------- backup health
+
+/** The phone's last reported backup status (refreshed by useLiveUpdates when it changes, and every 5 minutes). */
+export function useBackupStatus(options?: CmsQueryOptions<BackupStatusInfo>) {
+  return useCmsQuery(queryKeys.backupStatus(), backup.getBackupStatus, { refetchInterval: 5 * 60_000, ...options });
+}
+
+/** Phone only: report backup health to the engine (local transport). */
+export function useSetBackupStatus(options?: CmsMutationOptions<BackupStatusInfo, BackupStatusInput>) {
+  return useCmsMutation(
+    (c, input: BackupStatusInput) => backup.setBackupStatus(c, input),
+    (qc, data) => {
+      qc.setQueryData(queryKeys.backupStatus(), data);
     },
     options,
   );

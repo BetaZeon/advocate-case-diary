@@ -1,7 +1,7 @@
 'use client';
 import { Suspense, useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Link2, Smartphone, WifiOff } from 'lucide-react';
+import { Link2, ShieldCheck, Smartphone, WifiOff } from 'lucide-react';
 import { PHONE_SERVER_DEFAULTS } from '@cms/shared';
 import { useAuthState, useCmsClient, usePair, type CmsError } from '@cms/api';
 import { Button } from '@/components/ui/button';
@@ -54,7 +54,35 @@ const NOTICES: Record<string, string> = {
   idle: 'You were disconnected after 30 minutes of inactivity. Enter the code shown on your phone to reconnect.',
   expired: 'Your connection to the phone has ended. Enter the code shown on your phone to reconnect.',
   logout: 'This browser is disconnected from your phone.',
+  forgotten: 'This laptop is no longer remembered. Enter the code shown on your phone to connect again.',
 };
+
+/** "Remember this laptop" checkbox: a big tap target (≥ 48 px), plain helper text. */
+function RememberCheckbox({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="rounded-lg border border-border bg-white">
+      <label htmlFor="pair-remember" className="flex min-h-14 cursor-pointer items-center gap-3 px-4 py-3">
+        <input
+          id="pair-remember"
+          type="checkbox"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+          aria-describedby="pair-remember-hint"
+          className="size-7 shrink-0 cursor-pointer accent-primary focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        />
+        <span className="flex items-center gap-2 text-lg font-semibold text-foreground">
+          <ShieldCheck className="size-5 shrink-0 text-primary" aria-hidden />
+          Remember this laptop for {PHONE_SERVER_DEFAULTS.trustedDays} days (only on your own laptop)
+        </span>
+      </label>
+      <p id="pair-remember-hint" className="border-t border-border px-4 py-2.5 text-base text-text-secondary">
+        {checked
+          ? `You will not need a new code each time. After ${PHONE_SERVER_DEFAULTS.tokenIdleMinutes} minutes without use, Case Diary asks for your app PIN instead. Untick this on a shared or office computer.`
+          : 'This computer will forget the connection when you close the browser.'}
+      </p>
+    </div>
+  );
+}
 
 function PairForm() {
   const router = useRouter();
@@ -68,6 +96,7 @@ function PairForm() {
   /** null = not edited: use the name derived from the user agent. */
   const [editedName, setDeviceName] = useState<string | null>(null);
   const deviceName = editedName ?? defaultDeviceName;
+  const [remember, setRemember] = useState(true);
   const [codeError, setCodeError] = useState<string | null>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const pair = usePair();
@@ -78,7 +107,8 @@ function PairForm() {
   // already paired (e.g. opened /pair in a paired tab): verify, then go on
   useEffect(() => {
     if (state === 'unknown') client.auth.checkSession().catch(() => undefined);
-    if (state === 'paired' && !pair.isPending) router.replace(next);
+    // a remembered laptop that is locked goes back to its page, which asks for the app PIN
+    if ((state === 'paired' || state === 'locked') && !pair.isPending) router.replace(next);
   }, [state, client, router, next, pair.isPending]);
 
   const submit = (e: FormEvent) => {
@@ -90,7 +120,7 @@ function PairForm() {
     }
     setCodeError(null);
     pair.mutate(
-      { code, deviceName: deviceName.trim() || undefined },
+      { code, deviceName: deviceName.trim() || undefined, remember },
       {
         onSuccess: () => router.replace(next),
         onError: () => {
@@ -150,6 +180,7 @@ function PairForm() {
       <Field id="pair-device" label="Name for this computer" hint="Shown on the phone’s list of connected devices.">
         {(p) => <Input {...p} value={deviceName} onChange={(e) => setDeviceName(e.target.value)} maxLength={60} autoComplete="off" />}
       </Field>
+      <RememberCheckbox checked={remember} onChange={setRemember} />
       <Button type="submit" size="lg" disabled={pair.isPending} className="w-full">
         <Link2 /> {pair.isPending ? 'Connecting…' : 'Connect'}
       </Button>
@@ -162,7 +193,7 @@ function PairForm() {
   );
 }
 
-/** /pair/?next=…&reason=idle|expired|logout — replaces login, forgot-password and reset-password. */
+/** /pair/?next=…&reason=idle|expired|logout|forgotten — replaces login, forgot-password and reset-password. */
 export default function PairPage() {
   return (
     <Suspense>
