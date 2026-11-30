@@ -3,103 +3,166 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Build Status — Phone-server edition</title>
+<title>Build Status — Case Diary (phone-server edition)</title>
 <style>
-  :root{--ink:#1c2533;--muted:#5b6678;--line:#dfe4ec;--bg:#f6f8fb;--card:#fff;--navy:#1d3557;--ok:#2f6f4f;--ok-bg:#e9f5ee;--warn:#a15c07;--warn-bg:#fef4e6;--todo:#5b3fa0;--todo-bg:#f1ecfb}
+  :root{--ink:#0F172A;--muted:#475569;--line:#CBD5E1;--bg:#F4F6F9;--card:#fff;--blue:#1D4ED8;--soft:#EEF3FF;--ok:#15803D;--ok-bg:#ECFDF3;--warn:#B45309;--warn-bg:#FFF7E6;--todo:#5b3fa0;--todo-bg:#f1ecfb;--new:#1D4ED8;--new-bg:#EEF3FF}
   *{box-sizing:border-box}
-  body{margin:0;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg)}
-  .wrap{max-width:1000px;margin:0 auto;padding:40px 24px 80px}
-  h1{margin:0 0 4px;font-size:28px;color:var(--navy)}
+  body{margin:0;font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+  .wrap{max-width:1040px;margin:0 auto;padding:40px 24px 80px}
+  h1{margin:0 0 4px;font-size:30px}
   .sub{color:var(--muted);margin:0}
-  h2{margin:44px 0 12px;font-size:20px;color:var(--navy);border-bottom:2px solid var(--line);padding-bottom:6px}
-  h3{margin:22px 0 8px;font-size:16px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:12px 0}
-  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:20px}
-  .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-  .stat b{display:block;font-size:26px;color:var(--navy);line-height:1.2}
-  .stat span{color:var(--muted);font-size:13px}
-  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);font-size:14px}
-  th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
-  th{background:#eef2f8;color:var(--navy);font-weight:600}
+  h2{margin:44px 0 12px;font-size:22px;border-bottom:2px solid var(--line);padding-bottom:6px}
+  h3{margin:20px 0 8px;font-size:18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 22px;margin:12px 0}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:20px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+  .stat b{display:block;font-size:30px;line-height:1.2}
+  .stat span{color:var(--muted);font-size:15px}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);font-size:16px}
+  th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:#F8FAFC;font-weight:600}
   td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:2px 8px;border-radius:99px;white-space:nowrap}
-  .ok{color:var(--ok);background:var(--ok-bg)} .warn{color:var(--warn);background:var(--warn-bg)} .todo{color:var(--todo);background:var(--todo-bg)}
-  pre{background:#0f1b2d;color:#e6edf6;padding:14px 16px;border-radius:8px;overflow:auto;font-size:13px;line-height:1.5}
-  code{background:#eef2f8;padding:1px 5px;border-radius:4px;font-size:13px}
+  .tag{display:inline-block;font-size:13px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;padding:2px 9px;border-radius:99px;white-space:nowrap}
+  .ok{color:var(--ok);background:var(--ok-bg)} .warn{color:var(--warn);background:var(--warn-bg)} .todo{color:var(--todo);background:var(--todo-bg)} .new{color:var(--new);background:var(--new-bg)}
+  pre{background:#0f1b2d;color:#e6edf6;padding:14px 16px;border-radius:8px;overflow:auto;font-size:14px;line-height:1.5}
+  code{background:#EEF2F8;padding:1px 5px;border-radius:4px;font-size:15px}
   pre code{background:none;padding:0}
-  ul,ol{margin:6px 0;padding-left:22px}
-  li{margin:3px 0}
-  .banner{background:var(--ok-bg);border:1px solid #bfe0cc;color:var(--ok);border-radius:10px;padding:14px 18px;margin-top:20px;font-weight:600}
-  footer{margin-top:50px;color:var(--muted);font-size:13px}
+  ul,ol{margin:6px 0;padding-left:24px}
+  li{margin:4px 0}
+  .banner{background:var(--ok-bg);border:1px solid #bfe0cc;color:var(--ok);border-radius:12px;padding:14px 18px;margin-top:20px;font-weight:600}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media (max-width:760px){.grid2{grid-template-columns:1fr}}
+  footer{margin-top:50px;color:var(--muted);font-size:15px}
 </style>
 </head>
 <body><div class="wrap">
-<h1>Phone-server edition: build status</h1>
-<p class="sub">Git branch <code>phone-server</code>. The Supabase edition is unchanged on <code>main</code>. 29 Nov 2026.</p>
-<div class="banner">The build is complete, all 456 tests pass, and the release APK works on the emulator. That covers setup, cases, the web portal over HTTP, and backup → wipe → restore. It hasn't been tried on a real phone yet.</div>
+<h1>Case Diary: build status</h1>
+<p class="sub">Phone-server edition · git branch <code>phone-server</code> (latest commit <code>d661882</code>) · 30 Nov 2026. The Supabase edition is unchanged on <code>main</code>.</p>
+<div class="banner">All 480 tests pass. The app is installed and running on a real phone (Pixel, Android 17). The web portal ran its full end-to-end test suite against that phone. Since the last update, the app has been redesigned for older users, has dashboard KPI cards, and has a way to recover a forgotten PIN.</div>
 
 <div class="stats">
-<div class="stat"><b>456</b><span>tests passing</span></div>
+<div class="stat"><b>480</b><span>tests passing</span></div>
 <div class="stat"><b>0</b><span>servers to run or pay for</span></div>
-<div class="stat"><b>~1&nbsp;ms</b><span>per web portal request on the phone</span></div>
-<div class="stat"><b>103&nbsp;MB</b><span>release APK (all CPU types)</span></div>
+<div class="stat"><b>0.13&nbsp;s</b><span>web portal response from the real phone</span></div>
+<div class="stat"><b>104&nbsp;MB</b><span>release APK, at <code>apk/</code></span></div>
 </div>
 
-<h2>1. How it works</h2>
+<h2>1. What's new in this update</h2>
+<div class="grid2">
+<div class="card">
+<h3><span class="tag new">New</span> Redesign for all ages ("Clear &amp; Calm")</h3>
+<ul>
+<li>Bigger, darker text. Body text is 17–18&nbsp;pt and nothing is lighter than dark slate.</li>
+<li>Bigger buttons: main buttons are 56&nbsp;dp tall and every tap target is at least 48. Each screen has one clear blue button for the next step.</li>
+<li>Plain words: <b>Work to do</b> instead of "Queues", <b>Reminders</b> instead of "Notifications". Buttons are named after what they do, such as "Mark received" or "Delete document".</li>
+<li>A word next to every icon. Status is shown with an icon and words, such as "Overdue · 12 days", not by colour alone.</li>
+<li>Web portal: a <b>Text size</b> button (Normal / Large / Extra large). Phone: follows Android's own font size.</li>
+<li>Case screen: a "Current stage" line in plain words, one big button for the next step, and Overview · Documents · History tabs.</li>
+<li>Pop-ups: large text, stacked buttons, and destructive actions in red. On the phone they replace Android's small default pop-ups.</li>
+<li>Forms are split into titled sections, with errors under each field that say how to fix them. Reports follow 3 numbered steps.</li>
+<li>Design rules are in <code>design-system/MASTER.md</code>. Screenshots are in <code>Redesign_Preview.html</code>.</li>
+</ul>
+</div>
+<div class="card">
+<h3><span class="tag new">New</span> Dashboard KPI cards</h3>
+<ul>
+<li><b>Active cases</b>, with "N new this month" and a 6-month bar chart.</li>
+<li><b>Overdue</b>: red with the count and "% of active cases". It turns green with "Nothing overdue" when there are none.</li>
+<li><b>New this month</b>, compared with last month in words ("1 more than last month").</li>
+<li><b>Completed this month</b>: cases closed, transferred or given to another advocate, compared with last month.</li>
+<li>Tapping a card opens the matching list. Months follow India time (IST). Phone layout is 2×2; web is 4 across.</li>
+</ul>
+<h3 style="margin-top:18px"><span class="tag new">New</span> Forgot PIN?</h3>
 <ol>
-<li><b>Everything lives on the phone.</b> Cases, companies, queues, reminders, reports and documents are stored on the phone. The app works fully offline.</li>
-<li><b>Opening the web portal:</b> in the app, open <i>Web portal → Start</i>. Connect the laptop to the phone's hotspot (or the same Wi-Fi) and open the address shown, e.g. <code>http://192.168.43.1:8080</code>, or scan the QR code. Then type the 6-digit code shown on the phone.</li>
+<li><b>Phone's own screen lock</b> (its PIN, pattern or fingerprint), then set a new app PIN.</li>
+<li><b>Recovery code</b>: a 12-character code shown at setup to write down. Existing users are offered one after their next unlock, and it's also under Settings → Security.</li>
+<li><b>Last resort</b>: type ERASE to wipe the phone's data, then restore from Google Drive or a backup file.</li>
+</ol>
+</div>
+</div>
+
+<h2>2. How it works</h2>
+<ol>
+<li><b>Everything lives on the phone.</b> Cases, companies, reminders, reports and documents are stored on the phone. The app works fully offline.</li>
+<li><b>Opening the web portal:</b> in the app, open <i>More → Web portal</i> and tap <i>Start the web portal</i>. Connect the laptop to the phone's hotspot or the same Wi-Fi. Open the address shown, e.g. <code>http://192.168.1.27:8080</code>, then type the 6-digit code from the phone.</li>
 <li><b>Live sync:</b> a change on the laptop shows on the phone, and the other way round, within about a second.</li>
-<li><b>Backups:</b> a daily automatic backup to the advocate's Google Drive, and a <code>.cdbackup</code> file you can save anywhere. Restore checks every file before replacing anything.</li>
+<li><b>Backups:</b> a daily automatic backup to the advocate's Google Drive, and a <code>.cdbackup</code> file that can be saved anywhere. Restore checks every file before replacing anything.</li>
 </ol>
 
-<h2>2. Security</h2>
+<h2>3. Security</h2>
 <ul>
-<li><b>App lock:</b> a 4–6 digit PIN, with optional fingerprint. The app locks on start and after 30 idle minutes. After 5 wrong PINs, each further attempt waits longer.</li>
-<li><b>Laptop pairing:</b> the code is entered once per laptop. After 5 wrong codes, pairing locks for 5 minutes and the code changes. A laptop is signed out after 30 minutes idle. The phone can disconnect any laptop.</li>
-<li><b>Network:</b> requests addressed to an outside website name are refused. Only methods on a fixed list can be called from a laptop. Document links expire after 5 minutes. A strict content policy (no unapproved inline scripts) and the standard security headers are set.</li>
+<li><b>App lock:</b> a 4–6 digit PIN, with optional fingerprint. The app locks on start and after 30 idle minutes. After 5 wrong attempts each new try waits longer, up to 15 minutes.</li>
+<li><b>PIN recovery:</b>
+  <ul>
+  <li>Needs the phone's own screen lock or the recovery code.</li>
+  <li>The code is 60 random bits. Only a salted hash of it is stored, in the phone's secure storage.</li>
+  <li>Wrong codes count toward the same waiting time as wrong PINs.</li>
+  <li>A used code is replaced at once.</li>
+  <li>Someone holding the phone who knows neither cannot get in. They can only erase it, the same as uninstalling the app.</li>
+  </ul></li>
+<li><b>Laptop pairing:</b>
+  <ul>
+  <li>Each laptop enters the code once.</li>
+  <li>After 5 wrong codes, pairing locks for 5 minutes and the code changes.</li>
+  <li>A laptop is signed out after 30 idle minutes, and the phone can disconnect any laptop.</li>
+  </ul></li>
+<li><b>Network:</b>
+  <ul>
+  <li>Requests that use an outside website name are refused.</li>
+  <li>A laptop can only call methods on a fixed list.</li>
+  <li>Document links expire after 5 minutes.</li>
+  <li>A strict content security policy is in place, with no unapproved inline scripts.</li>
+  </ul></li>
 <li><b>Caution:</b> the link is plain <code>http://</code>. On the phone's own hotspot only the advocate's laptop is connected. On shared office Wi-Fi, the pairing code and sign-in are the protection.</li>
 </ul>
 
-<h2>3. Verification</h2>
+<h2>4. Verification</h2>
 <table>
 <tr><th>Part</th><th class="num">Tests</th><th>What it covers</th></tr>
-<tr><td>Engine (rules on the phone)</td><td class="num">113</td><td>Every status change and its guard, duplicates, queues and ageing, dashboard, search, 9 reports, trash and purge, overdue job, backup snapshot. Also pairing and lockout, every HTTP route and error, and Excel/PDF files (Hindi checked by eye).</td></tr>
+<tr><td>Engine (rules on the phone)</td><td class="num">114</td><td>Every status change and its guard, duplicates, queues and ageing, dashboard and the <b>new monthly KPIs</b>, search, 9 reports, trash and purge, overdue job, backup snapshot, pairing and lockout, every HTTP route, Excel/PDF files.</td></tr>
 <tr><td>Data layer used by both apps</td><td class="num">134</td><td>Phone and browser connections, error mapping, upload progress, live-update polling, input checks.</td></tr>
 <tr><td>Shared rules</td><td class="num">20</td><td>State machine, queues, schemas.</td></tr>
 <tr><td>Phone simulator (Mac)</td><td class="num">18</td><td>Pair, call, upload and download, reports, live updates, static files.</td></tr>
 <tr><td>Web portal: unit</td><td class="num">37</td><td>Security policy generation, uploads, idle sign-out, redirects.</td></tr>
-<tr><td>Web portal: end to end</td><td class="num">34</td><td>Pairing, the full case workflow, documents, companies, reports, notifications, settings, live updates, no security-policy violations.</td></tr>
-<tr><td>Android app</td><td class="num">111</td><td>Storage, PIN lock, web-portal bridge, uploads, daily jobs, backup format and restore.</td></tr>
-<tr><td>Android server on the emulator</td><td class="num">—</td><td>Static files, website-name check, 25&nbsp;MB upload limit, 60&nbsp;s timeout. It kept running after being swiped away and in forced power saving, and the notification Stop button works.</td></tr>
-<tr><td>Release APK smoke test on the emulator</td><td class="num">—</td><td>PIN setup and unlock, sample data, a case action, adding a document, web portal pairing and calls from the Mac, backup file → wipe → restore (40 cases, 32 documents).</td></tr>
+<tr><td>Web portal: end to end</td><td class="num">34</td><td>Pairing, the full case workflow in the redesigned screens, documents, companies, reports, reminders, settings, live updates, and no security-policy violations.</td></tr>
+<tr><td>Android app</td><td class="num">123</td><td>Storage, PIN lock, <b>PIN recovery</b> (11 new tests: code format, salted hash, shared lockout, one-time reset, erase), web-portal bridge, uploads, daily jobs, backup format and restore.</td></tr>
+<tr><td>Real phone (Pixel, Android 17)</td><td class="num">—</td><td>
+  <ul>
+  <li>Setup, sample data, the portal over Wi-Fi, and pairing that survives restarts.</li>
+  <li>All 34 end-to-end tests run against the phone, including Excel and PDF export made on the phone.</li>
+  <li>The website-name check, wrong-code and no-token rejections.</li>
+  <li>The redesigned APK installs and opens to the new lock screen with "Forgot PIN?".</li>
+  </ul></td></tr>
 </table>
 
-<h2>4. Not tested yet</h2>
+<h2>5. Not tested yet</h2>
 <table>
-<tr><th style="width:30%">Item</th><th>Why</th></tr>
-<tr><td><span class="tag warn">Phone</span> Real hotspot plus laptop</td><td>Tested on the emulator only. Phone makers' battery savers (Xiaomi, Oppo…) can close the server. The app has an "Allow running in background" button for that.</td></tr>
-<tr><td><span class="tag warn">Phone</span> Scanner, fingerprint, PDF report export, background tasks</td><td>The code is written, but these need real hardware or a long-running phone.</td></tr>
-<tr><td><span class="tag todo">Needs you</span> Google Drive backup</td><td>Needs your Google Cloud setup (Web client ID). It was tested with stand-ins only. The backup file works without it.</td></tr>
-<tr><td><span class="tag warn">Note</span> Restore and the PIN</td><td>The PIN isn't part of a backup. After restoring, the advocate uses the PIN set during the new setup.</td></tr>
+<tr><th style="width:32%">Item</th><th>Why</th></tr>
+<tr><td><span class="tag warn">Phone</span> Redesigned screens on the phone</td><td>Checked by automated tests and on the lock screen only. Please look through the dashboard, case, documents and settings screens on your phone and send screenshots of anything that looks wrong.</td></tr>
+<tr><td><span class="tag warn">Phone</span> Forgot-PIN flows</td><td>Covered by unit tests. Not yet tried by hand: screen-lock reset, recovery code and erase.</td></tr>
+<tr><td><span class="tag warn">Phone</span> Hotspot, scanner, fingerprint, background tasks</td><td>The code is written, but these need real use. Phone makers' battery savers (Xiaomi, Oppo…) can close the server; the app has an "Allow running in background" button for that.</td></tr>
+<tr><td><span class="tag warn">Phone</span> Backup round trip on the phone</td><td>Tested on the emulator (backup file → wipe → restore), not yet on the real phone.</td></tr>
+<tr><td><span class="tag todo">Needs you</span> Google Drive backup</td><td>Needs your Google Cloud setup (Web client ID). The backup file works without it.</td></tr>
+<tr><td><span class="tag warn">Note</span> Leftover test data on the phone</td><td>The name "Adv. E2E MX1RYE5C1861" and some test cases came from the end-to-end run. Change the name in Settings → Your details, or erase and reload sample data.</td></tr>
 </table>
 
-<h2>5. What needs you</h2>
+<h2>6. What needs you</h2>
 <ol>
-<li><b>Try it on your phone:</b> install <code>/Users/betazeon/case-diary-phone-server-release.apk</code> (<code>adb install -r …</code>). Turn on the hotspot, connect the laptop, then <i>Web portal → Start</i>.</li>
-<li><b>Google Drive:</b> do the Cloud console steps (in <code>apps/mobile/README.md</code>) and send me the Web client ID. I'll rebuild the APK with it.</li>
-<li><b>Before giving it to the advocate:</b> sign the APK with your own release key, not the test key. Then add that key's SHA-1 as another Android OAuth client.</li>
-<li><b>Play Store (optional):</b> fill in the form explaining why the app keeps a service running in the background, with a short video.</li>
+<li><b>Try it on your phone:</b> the latest APK is already installed. Also saved at <code>apk/case-diary-phone-server.apk</code>. After unlocking (PIN 2580), write down the recovery code the app shows.</li>
+<li><b>Release signing key:</b> say yes and I'll create your own key. The current APK uses a test key and shouldn't go to the advocate. I'll then send you the package ID <code>com.advocate.casediary</code> and the key's SHA-1 for Google Cloud.</li>
+<li><b>Google Drive:</b> do the Cloud console steps and send me the Web client ID. I'll rebuild the APK with it.</li>
+<li><b>Updates over the air (optional):</b> an Expo account and token are needed to push fixes without reinstalling.</li>
+<li><b>Play Store (optional):</b> the form explaining why the app keeps a service running in the background, with a short video.</li>
 <li><b>Leftover file:</b> <code>apps/mobile/.claude/</code> is still uncommitted; keep or delete it.</li>
 </ol>
 
-<h2>6. Running it</h2>
+<h2>7. Running it</h2>
 <pre><code>pnpm install
 pnpm dev:server              # phone simulator on :8787 with demo data; prints the pairing code
 pnpm --filter web dev        # web portal on :3000 against the simulator
 pnpm typecheck &amp;&amp; pnpm lint &amp;&amp; pnpm test
 pnpm --filter web e2e
-pnpm build:apk               # → apps/mobile/android/app/build/outputs/apk/release/app-release.apk</code></pre>
+pnpm build:apk               # → apps/mobile/android/app/build/outputs/apk/release/app-release.apk (copy to apk/)</code></pre>
 
-<footer>Design: docs/PHONE_SERVER.md · Domain rules: docs/DOMAIN.md · App guide: apps/mobile/README.md</footer>
+<footer>Design rules: design-system/MASTER.md · Before/after: Redesign_Preview.html · Architecture: docs/PHONE_SERVER.md · Domain rules: docs/DOMAIN.md · App guide: apps/mobile/README.md</footer>
 </div></body></html>
