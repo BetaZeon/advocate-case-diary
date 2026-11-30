@@ -14,6 +14,7 @@ import { registerDailyJobsTask, requestNotificationPermission, runDailyJobsNow }
 import { queryClient } from '@/lib/queryClient';
 import { LockProvider, useLock } from '@/lock/LockProvider';
 import { DialogHost } from '@/components/Dialog';
+import { useOtaUpdates } from '@/lib/otaUpdates';
 import { LockScreen } from '@/lock/LockScreen';
 import { SetupScreen } from '@/lock/SetupScreen';
 import { colors, font, spacing } from '@/theme';
@@ -47,6 +48,8 @@ function AppShell() {
   const lock = useLock();
   const server = usePortal();
   const askedNotifications = useRef(false);
+  // Over-the-air updates: check on start / return to the app and offer "Restart now" (only while unlocked).
+  useOtaUpdates(lock.status === 'unlocked');
   // Every engine write (this phone or the web portal) refreshes the visible data.
   useLiveUpdates();
   useDailyJobs(lock.status === 'unlocked' || lock.status === 'locked');

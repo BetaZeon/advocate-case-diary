@@ -8,6 +8,7 @@ import { Screen } from '@/components/Screen';
 import { ListGroup, ListRow, SectionTitle } from '@/components/ui';
 import { confirmLoadSampleData, confirmRemoveSampleData, sampleCaseCount } from '@/features/sample/sampleData';
 import { nudgeShortLabel } from '@/lib/backupNudge';
+import { currentUpdateLabel } from '@/lib/otaUpdates';
 import { useBackupNudge } from '@/lib/useBackupNudge';
 import { useLock } from '@/lock/LockProvider';
 import { colors, font, lineHeight, radius, spacing, touch } from '@/theme';
@@ -26,7 +27,7 @@ export default function MoreScreen() {
   const about = () =>
     showDialog(
       'About Case Diary',
-      `Version ${version}. All your cases and documents are kept only on this phone. Use “Backup and restore” to keep a safe copy, and “Web portal” to work from a laptop.`,
+      `Version ${version} (${currentUpdateLabel()}). All your cases and documents are kept only on this phone. Use “Backup and restore” to keep a safe copy, and “Web portal” to work from a laptop.`,
       [{ text: 'Close' }],
       { icon: 'information-circle-outline' },
     );

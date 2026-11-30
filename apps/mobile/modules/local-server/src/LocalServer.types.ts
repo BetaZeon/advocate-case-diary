@@ -12,6 +12,8 @@ export interface StartOptions {
   port?: number;
   /** Folder inside the APK assets holding the static web portal. Default `web`. */
   assetsDir?: string;
+  /** Absolute filesystem folder (no file:// prefix) with an unpacked web portal from an OTA update; default: APK assets. */
+  webRootPath?: string | null;
 }
 
 export interface StartResult {

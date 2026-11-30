@@ -5,8 +5,11 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
  * and serves the web portal on the LAN/hotspot (modules/local-server).
  */
 
+const EAS_PROJECT_ID = 'a09482ec-769a-4326-9aa0-2b6becedd74d';
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
+  owner: 'betazeon',
   name: 'Case Diary',
   slug: 'case-diary',
   version: '1.0.0',
@@ -35,6 +38,20 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     softwareKeyboardLayoutMode: 'resize',
     predictiveBackGestureEnabled: false,
   },
+  /**
+   * Over-the-air updates (EAS Update, channel "production"). The runtime version is a fingerprint of the native
+   * project, so an update only reaches APKs whose native code it was built for; native changes need a new APK.
+   * Updates are code-signed: phones reject any update not signed with signing/updates-keys/private-key.pem.
+   */
+  runtimeVersion: { policy: 'fingerprint' },
+  updates: {
+    url: `https://u.expo.dev/${EAS_PROJECT_ID}`,
+    requestHeaders: { 'expo-channel-name': 'production' },
+    checkAutomatically: 'ON_LOAD',
+    fallbackToCacheTimeout: 0,
+    codeSigningCertificate: './certs/certificate.pem',
+    codeSigningMetadata: { keyid: 'main', alg: 'rsa-v1_5-sha256' },
+  },
   ios: { bundleIdentifier: 'com.advocate.casediary', supportsTablet: false },
   plugins: [
     'expo-router',
@@ -54,6 +71,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Keep the web portal's _next/ assets (aapt drops dirs starting with _ by default).
     './plugins/withWebAssets',
     './plugins/withReleaseSigning',
+    './plugins/withGradleMemory',
     // Dev builds load JS from Metro over http; release builds only *serve* http (the server side is unaffected).
     [
       'expo-build-properties',
@@ -76,6 +94,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Backup: Google OAuth *Web* client id (empty → "Google Drive backup is not set up in this build").
     // Web OAuth client of the Google Cloud project advocate-case-diary-516317 (public value, not a secret).
     googleWebClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '514584622831-9r7lvqd26a6kubp9kg4apedkll0m95i7.apps.googleusercontent.com',
-    eas: process.env.EAS_PROJECT_ID ? { projectId: process.env.EAS_PROJECT_ID } : undefined,
+    // Expo project @betazeon/case-diary (EAS Update for over-the-air updates).
+    eas: { projectId: process.env.EAS_PROJECT_ID ?? EAS_PROJECT_ID },
   },
 });

@@ -26,7 +26,7 @@ export interface Subscription {
 /** The subset of `modules/local-server` used here. */
 export interface LocalServerApi {
   isAvailable: boolean;
-  start(opts: { port?: number }): Promise<{ port: number; addresses: ServerAddress[] }>;
+  start(opts: { port?: number; webRootPath?: string | null }): Promise<{ port: number; addresses: ServerAddress[] }>;
   stop(): Promise<void>;
   isRunning(): boolean;
   getPort(): number | null;
@@ -58,6 +58,8 @@ export interface PortalDeps {
   appVersion: string;
   fileSize?: (path: string) => Promise<number>;
   log?: (msg: string, err?: unknown) => void;
+  /** Folder with the web portal delivered by the latest over-the-air update (null → the copy inside the APK). */
+  webRoot?: () => Promise<string | null>;
   /** The app PIN check for "Remember this laptop" unlocks (pinVault.verify; shares the app's PIN failure counter). */
   verifyPin?: VerifyPin;
 }
@@ -229,7 +231,8 @@ export class PortalService {
       this.init();
       this.getHandler();
       this.attachRequestListener();
-      const r = await this.d.server.start({ port });
+      const webRootPath = this.d.webRoot ? await this.d.webRoot().catch(() => null) : null;
+      const r = await this.d.server.start({ port, webRootPath });
       this.set({ running: true, starting: false, port: r.port, addresses: reachableAddresses(r.addresses), lastStopReason: null });
     } catch (e) {
       this.set({ starting: false, running: this.d.server.isRunning(), error: e instanceof Error ? e.message : String(e) });

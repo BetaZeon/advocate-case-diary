@@ -27,14 +27,19 @@ import java.util.concurrent.atomic.AtomicInteger
  * The phone's LAN web server.
  *  - Host header check (anti DNS-rebinding) before anything else → 421.
  *  - `/api` and `/api/…` → forwarded to JS (LocalServerController.dispatchToJs), 60 s timeout → 504.
- *  - everything else → static files from APK assets `<assetsDir>/` (GET/HEAD only).
+ *  - everything else → static files (GET/HEAD only) from [webRoot] when given (a web portal folder delivered by an
+ *    over-the-air update and unpacked by JS), else from APK assets `<assetsDir>/`.
  */
 class LocalHttpServer(
   context: Context,
   port: Int,
   private val assetsDir: String,
   private val uploadDir: File,
+  webRootPath: String? = null,
 ) : NanoHTTPD("0.0.0.0", port) {
+
+  /** Filesystem web root (OTA portal), used only when it looks complete. */
+  private val webRoot: File? = webRootPath?.let { File(it).canonicalFile }?.takeIf { File(it, "index.html").isFile && File(it, "_headers.json").isFile }
 
   companion object {
     private const val TAG = "LocalServer"
@@ -107,6 +112,15 @@ class LocalHttpServer(
   }
 
   private val assets: AssetManager = context.applicationContext.assets
+
+  /** Opens a portal file by relative name from the web root or the APK assets; FileNotFoundException when missing. */
+  private fun openWeb(name: String): InputStream {
+    val root = webRoot ?: return assets.open("$assetsDir/$name", AssetManager.ACCESS_STREAMING)
+    val f = File(root, name).canonicalFile
+    if (!f.path.startsWith(root.path + File.separator) || !f.isFile) throw FileNotFoundException(name)
+    return FileInputStream(f)
+  }
+
   private val pathHeaders: Map<String, Map<String, String>> = loadHeadersJson()
 
   init {
@@ -323,7 +337,7 @@ class LocalHttpServer(
     val name = rel.trimStart('/')
     if (name.isEmpty()) return null
     val stream = try {
-      assets.open("$assetsDir/$name", AssetManager.ACCESS_STREAMING)
+      openWeb(name)
     } catch (e: FileNotFoundException) {
       return null
     } catch (e: IOException) {
@@ -371,7 +385,7 @@ class LocalHttpServer(
 
   private fun loadHeadersJson(): Map<String, Map<String, String>> {
     return try {
-      val txt = assets.open("$assetsDir/_headers.json").use { it.readBytes().toString(Charsets.UTF_8) }
+      val txt = openWeb("_headers.json").use { it.readBytes().toString(Charsets.UTF_8) }
       val root = JSONObject(txt)
       val out = HashMap<String, Map<String, String>>()
       for (route in root.keys()) {

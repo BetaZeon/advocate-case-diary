@@ -53,3 +53,9 @@ const walk = (d) => {
 };
 walk(destDir);
 console.log(`✓ web portal bundled: ${files} files, ${(bytes / 1024 / 1024).toFixed(1)} MB → ${destDir}`);
+
+// The same portal as one zip asset for over-the-air updates (src/webPortal/otaWeb.ts unpacks it on the phone).
+const zipPath = join(mobileDir, 'assets/web-portal.zip');
+rmSync(zipPath, { force: true });
+execSync(`zip -q -r -X ${JSON.stringify(zipPath)} .`, { cwd: outDir, stdio: 'inherit' });
+console.log(`✓ ${zipPath} (${(statSync(zipPath).size / 1024).toFixed(0)} KB)`);

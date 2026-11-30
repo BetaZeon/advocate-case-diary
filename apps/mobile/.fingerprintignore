@@ -1,0 +1,3 @@
+# The bundled web portal changes with every web build and travels in OTA updates (assets/web-portal.zip);
+# it must not change the runtime version.
+modules/local-server/android/src/main/assets/**

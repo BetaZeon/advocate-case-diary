@@ -14,6 +14,8 @@ import expo.modules.kotlin.records.Record
 class StartOptions : Record {
   @Field val port: Int = 8080
   @Field val assetsDir: String = "web"
+  /** Absolute folder with an unpacked web portal (from an OTA update); null → APK assets. */
+  @Field val webRootPath: String? = null
 }
 
 class RespondOptions : Record {
@@ -54,7 +56,7 @@ class LocalServerModule : Module(), JsBridge {
     AsyncFunction("start") { options: StartOptions ->
       val ctx = appContext.reactContext ?: throw Exceptions.ReactContextLost()
       LocalServerController.bridge = this@LocalServerModule
-      val port = LocalServerController.start(ctx, options.port, options.assetsDir)
+      val port = LocalServerController.start(ctx, options.port, options.assetsDir, options.webRootPath)
       mapOf("port" to port, "addresses" to addressesPayload())
     }
 

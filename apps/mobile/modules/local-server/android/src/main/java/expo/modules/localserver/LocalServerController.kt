@@ -49,7 +49,7 @@ object LocalServerController {
   val port: Int get() = server?.listeningPort ?: -1
 
   @Synchronized
-  fun start(context: Context, requestedPort: Int, assetsDir: String): Int {
+  fun start(context: Context, requestedPort: Int, assetsDir: String, webRootPath: String? = null): Int {
     val ctx = context.applicationContext
     appContext = ctx
     server?.let { if (it.isAlive) return it.listeningPort }
@@ -61,7 +61,7 @@ object LocalServerController {
     var lastError: IOException? = null
     var started: LocalHttpServer? = null
     for (p in requestedPort until requestedPort + PORT_ATTEMPTS) {
-      val s = LocalHttpServer(ctx, p, assetsDir.trim('/'), uploadDir)
+      val s = LocalHttpServer(ctx, p, assetsDir.trim('/'), uploadDir, webRootPath)
       try {
         s.start(LocalHttpServer.SOCKET_READ_TIMEOUT_MS, false)
         started = s

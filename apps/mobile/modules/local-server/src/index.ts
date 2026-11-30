@@ -21,7 +21,7 @@ import type {
 export type * from './LocalServer.types';
 
 declare class LocalServerNativeModule extends NativeModule<LocalServerEvents> {
-  start(options: { port: number; assetsDir: string }): Promise<StartResult>;
+  start(options: { port: number; assetsDir: string; webRootPath: string | null }): Promise<StartResult>;
   stop(): Promise<void>;
   isRunning(): boolean;
   getPort(): number | null;
@@ -44,7 +44,7 @@ export const DEFAULT_PORT = 8080;
 
 /** Starts the server + foreground service. Resolves with the port actually bound (8080…8090). */
 export function start(options: StartOptions = {}): Promise<StartResult> {
-  return mod().start({ port: options.port ?? DEFAULT_PORT, assetsDir: options.assetsDir ?? 'web' });
+  return mod().start({ port: options.port ?? DEFAULT_PORT, assetsDir: options.assetsDir ?? 'web', webRootPath: options.webRootPath ?? null });
 }
 
 export function stop(): Promise<void> {
