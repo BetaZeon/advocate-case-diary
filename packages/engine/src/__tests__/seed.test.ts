@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { seedDemo } from '../seed/demo';
-import { type TestEnv, err, makeEnv } from './helpers';
+import { countDemoData, DEMO_COMPANY_IDS, removeDemoData, seedDemo } from '../seed/demo';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { type TestEnv, addCompany, err, makeEnv, newCase } from './helpers';
 
 let env: TestEnv;
 afterEach(() => env.cleanup());
@@ -48,5 +50,38 @@ describe('seedDemo', () => {
     const y = strip((await a.engine.list_queue({ queue: 'all', page_size: 200, sort: { column: 'case_code', ascending: true } })).rows as never);
     expect(x).toEqual(y);
     a.cleanup();
+  });
+
+  it('removeDemoData removes only sample cases, their files and unused sample companies', async () => {
+    env = makeEnv();
+    const e = env.engine;
+    await seedDemo(e);
+    expect(countDemoData(e)).toEqual({ cases: 40, companies: 6 });
+    // a real case typed by the user under a demo company, and one under the user's own company
+    const mine = await newCase(e, DEMO_COMPANY_IDS[0]!, { case_title: 'Real vs. Case', claimant_name: 'Real Person', description: 'My own case' }, { dup: true });
+    const own = await addCompany(e, 'My Own Insurer');
+    const mine2 = await newCase(e, own, { case_title: 'Other vs. Case', claimant_name: 'Other Person' }, { dup: true });
+    const countFiles = () => readdirSync(join(env!.dir, 'files'), { recursive: true, withFileTypes: true }).filter((d) => d.isFile()).length;
+    const keysBefore = countFiles();
+    expect(keysBefore).toBeGreaterThan(0);
+
+    const r = await removeDemoData(e);
+    expect(r.cases).toBe(40);
+    expect(r.companies).toBe(5); // the company that still has the user's case stays
+    expect(r.files).toBe(keysBefore);
+    const left = (await e.list_queue({ queue: 'all' })).rows.map((c) => c.id).sort();
+    expect(left).toEqual([mine.id, mine2.id].sort());
+    expect(countFiles()).toBe(0);
+    expect(countDemoData(e)).toEqual({ cases: 0, companies: 1 });
+    expect((await e.get_dashboard({})).counts.total).toBe(2);
+  });
+
+  it('restarts case numbers when nothing is left', async () => {
+    env = makeEnv();
+    const e = env.engine;
+    await seedDemo(e);
+    await removeDemoData(e);
+    const c = await newCase(e, await addCompany(e, 'Fresh Co'));
+    expect(c.code).toMatch(/-00001$/);
   });
 });

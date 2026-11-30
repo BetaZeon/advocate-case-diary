@@ -1,7 +1,7 @@
 export * from './types';
 export { createEngine, ENGINE_METHOD_NAMES } from './core/engine';
 export { migrate, SCHEMA_VERSION, systemCategoryId } from './db/schema';
-export { seedDemo, type SeedDemoOptions } from './seed/demo';
+export { seedDemo, countDemoData, removeDemoData, type SeedDemoOptions, type DemoDataSummary } from './seed/demo';
 export {
   IST_OFFSET_MINUTES,
   addDays,

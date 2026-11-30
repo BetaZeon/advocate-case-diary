@@ -8,6 +8,7 @@
 import { LOCAL_OWNER_ID, SYSTEM_DOCUMENT_CATEGORIES } from '@cms/shared';
 import { systemCategoryId } from '../db/schema';
 import { engineInternal } from '../core/engine';
+import type { Ctx } from '../core/context';
 import { generateOverdueNotifications } from '../core/jobs';
 import { addDays, istMidnightUtc, todayIst } from '../core/ist';
 import { EngineError, type Engine } from '../types';
@@ -285,4 +286,71 @@ export async function seedDemo(engine: Engine, opts: SeedDemoOptions = {}): Prom
   } finally {
     ctx.setClock(null);
   }
+}
+
+/**
+ * Sample cases are recognised by the seed's fingerprint: a demo company id AND the generated description. Real cases
+ * typed by the user never carry that exact description, so they are never removed, even under a demo company.
+ */
+const DEMO_DESCRIPTION_LIKE = 'Road accident on % near %. Claimant seeks compensation under Sec. 166 M.V. Act.';
+
+function demoCaseIds(ctx: Ctx): string[] {
+  const ph = DEMO_COMPANY_IDS.map(() => '?').join(', ');
+  return ctx.db
+    .all<{ id: string }>(`SELECT id FROM cases WHERE company_id IN (${ph}) AND description LIKE ?`, [...DEMO_COMPANY_IDS, DEMO_DESCRIPTION_LIKE])
+    .map((r) => r.id);
+}
+
+export interface DemoDataSummary {
+  cases: number;
+  companies: number;
+}
+
+/** How much sample data there is (for the confirmation message). */
+export function countDemoData(engine: Engine): DemoDataSummary {
+  const { ctx } = engineInternal(engine);
+  const ids = demoCaseIds(ctx);
+  const ph = DEMO_COMPANY_IDS.map(() => '?').join(', ');
+  const companies = ctx.db.get<{ n: number }>(`SELECT count(*) AS n FROM companies WHERE id IN (${ph})`, [...DEMO_COMPANY_IDS])?.n ?? 0;
+  return { cases: ids.length, companies };
+}
+
+/**
+ * Removes the sample cases (with their tracking, documents, activity and reminders) and the sample companies that no
+ * longer have any case. Cases the user added are kept. When no case is left at all, the case-number counters restart.
+ */
+export async function removeDemoData(engine: Engine): Promise<DemoDataSummary & { files: number }> {
+  const { ctx } = engineInternal(engine);
+  const ids = demoCaseIds(ctx);
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += 200) chunks.push(ids.slice(i, i + 200));
+  const paths: string[] = [];
+  for (const c of chunks) {
+    const ph = c.map(() => '?').join(', ');
+    paths.push(...ctx.db.all<{ storage_path: string }>(`SELECT storage_path FROM case_documents WHERE case_id IN (${ph})`, c).map((r) => r.storage_path));
+  }
+  let companies = 0;
+  ctx.write(() => {
+    for (const c of chunks) {
+      const ph = c.map(() => '?').join(', ');
+      ctx.db.run(`DELETE FROM notifications WHERE case_id IN (${ph})`, c);
+      ctx.db.run(`DELETE FROM cases WHERE id IN (${ph})`, c); // tracking, documents, activity cascade
+    }
+    const ph = DEMO_COMPANY_IDS.map(() => '?').join(', ');
+    companies = ctx.db.run(
+      `DELETE FROM companies WHERE id IN (${ph}) AND NOT EXISTS (SELECT 1 FROM cases WHERE cases.company_id = companies.id)`,
+      [...DEMO_COMPANY_IDS],
+    ).changes;
+    if ((ctx.db.get<{ n: number }>(`SELECT count(*) AS n FROM cases`)?.n ?? 0) === 0) ctx.db.run(`DELETE FROM case_code_counters`);
+  });
+  let files = 0;
+  for (const p of paths) {
+    try {
+      await ctx.files.delete(p);
+      files++;
+    } catch {
+      /* a missing file is fine; the daily orphan sweep catches leftovers */
+    }
+  }
+  return { cases: ids.length, companies, files };
 }

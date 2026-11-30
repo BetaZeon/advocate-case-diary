@@ -6,7 +6,7 @@ import { useDashboard, useProfile } from '@cms/api';
 import { showDialog } from '@/components/Dialog';
 import { Screen } from '@/components/Screen';
 import { ListGroup, ListRow, SectionTitle } from '@/components/ui';
-import { confirmLoadSampleData } from '@/features/sample/sampleData';
+import { confirmLoadSampleData, confirmRemoveSampleData, sampleCaseCount } from '@/features/sample/sampleData';
 import { nudgeShortLabel } from '@/lib/backupNudge';
 import { useBackupNudge } from '@/lib/useBackupNudge';
 import { useLock } from '@/lock/LockProvider';
@@ -93,6 +93,14 @@ export default function MoreScreen() {
           <ListRow icon="keypad-outline" label="Change PIN" description="The number you type to open the app." onPress={go('/change-pin')} />
           {empty ? (
             <ListRow icon="flask-outline" label="Load sample data" description="Add demo cases to try the app." onPress={() => confirmLoadSampleData()} />
+          ) : null}
+          {!empty && sampleCaseCount() > 0 ? (
+            <ListRow
+              icon="trash-outline"
+              label="Remove sample data"
+              description="Delete the practice cases and companies. Your own cases stay."
+              onPress={() => confirmRemoveSampleData()}
+            />
           ) : null}
           <ListRow icon="information-circle-outline" label="About" description={`Version ${version}`} onPress={about} last />
         </ListGroup>
