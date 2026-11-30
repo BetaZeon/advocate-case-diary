@@ -20,7 +20,7 @@ export function NotificationBell() {
   const unread = useUnreadCount({ refetchInterval: 60_000 });
   const list = useNotifications({ pageSize: 8 }, { refetchInterval: 60_000 });
   const markRead = useMarkRead();
-  const markAll = useMarkAllRead({ onSuccess: () => toast.success('All notifications marked as read') });
+  const markAll = useMarkAllRead({ onSuccess: () => toast.success('All reminders marked as read') });
   const count = unread.data ?? 0;
 
   // toast notifications that are newer than the newest one seen on first load
@@ -42,18 +42,19 @@ export function NotificationBell() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative" aria-label={`Notifications, ${count} unread`}>
-          <Bell className="size-5" />
+        <Button variant="ghost" className="relative px-3" aria-label={`Reminders, ${count} unread`}>
+          <Bell />
+          <span className="hidden md:inline">Reminders</span>
           {count > 0 ? (
-            <span data-testid="bell-count" className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-red-600 px-1 text-[10px] font-bold leading-4 text-white">
+            <span data-testid="bell-count" className="min-w-6 rounded-full bg-danger px-1.5 text-sm font-bold leading-6 text-white tabular-nums">
               {count > 99 ? '99+' : count}
             </span>
           ) : null}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-80 p-0">
+      <DropdownMenuContent align="end" className="w-[22rem] max-w-[92vw] p-0">
         <div className="flex items-center justify-between px-3 py-2">
-          <DropdownMenuLabel className="p-0 text-sm text-slate-900">Notifications</DropdownMenuLabel>
+          <DropdownMenuLabel className="p-0 text-lg font-bold text-foreground">Reminders</DropdownMenuLabel>
           <Button variant="ghost" size="sm" disabled={count === 0 || markAll.isPending} onClick={() => markAll.mutate()}>
             <CheckCheck /> Mark all read
           </Button>
@@ -61,11 +62,11 @@ export function NotificationBell() {
         <DropdownMenuSeparator className="m-0" />
         <div className="max-h-96 overflow-y-auto p-1">
           {list.isLoading ? <p className="p-3 text-sm text-muted-foreground">Loading…</p> : null}
-          {list.data && list.data.rows.length === 0 ? <p className="p-3 text-sm text-muted-foreground">No notifications yet.</p> : null}
+          {list.data && list.data.rows.length === 0 ? <p className="p-3 text-sm text-muted-foreground">No reminders yet.</p> : null}
           {list.data?.rows.map((n) => (
             <DropdownMenuItem
               key={n.id}
-              className={cn('flex-col items-start gap-0.5', !n.read_at && 'bg-blue-50/60')}
+              className={cn('flex-col items-start gap-0.5', !n.read_at && 'bg-primary-soft')}
               onSelect={() => {
                 if (!n.read_at) markRead.mutate(n.id);
                 if (n.case_id) router.push(caseHref(n.case_id));
@@ -75,14 +76,14 @@ export function NotificationBell() {
                 {!n.read_at ? <span className="size-2 shrink-0 rounded-full bg-primary" aria-label="Unread" /> : null}
                 <span className="line-clamp-1">{n.title}</span>
               </span>
-              {n.body ? <span className="line-clamp-2 text-xs text-muted-foreground">{n.body}</span> : null}
-              <span className="text-[11px] text-slate-400">{formatDateTime(n.created_at)}</span>
+              {n.body ? <span className="line-clamp-2 text-sm text-text-secondary">{n.body}</span> : null}
+              <span className="text-sm text-muted-foreground">{formatDateTime(n.created_at)}</span>
             </DropdownMenuItem>
           ))}
         </div>
         <DropdownMenuSeparator className="m-0" />
         <DropdownMenuItem asChild className="justify-center py-2 text-primary">
-          <Link href="/notifications/">View all notifications</Link>
+          <Link href="/notifications/">See all reminders</Link>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

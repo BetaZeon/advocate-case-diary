@@ -7,7 +7,7 @@ import { listNotifications, queryKeys, toCmsError, useCmsClient, useMarkAllRead,
 import { formatDateTime, type AppNotification } from '@cms/shared';
 import { Screen } from '@/components/Screen';
 import { SegmentedControl } from '@/components/SegmentedControl';
-import { EmptyState, ErrorState, LoadingView, type IconName } from '@/components/ui';
+import { EmptyState, ErrorState, HeaderButton, LoadingView, type IconName } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { colors, font, spacing } from '@/theme';
 
@@ -76,17 +76,7 @@ export default function NotificationsScreen() {
 
   useLayoutEffect(() => {
     navigation.setOptions({
-      headerRight: () => (
-        <Pressable
-          onPress={() => markAllRead()}
-          disabled={markingAll}
-          style={{ paddingHorizontal: spacing.lg, minHeight: 44, justifyContent: 'center', opacity: 1 }}
-          accessibilityRole="button"
-          accessibilityLabel="Mark all as read"
-        >
-          {markingAll ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={{ color: colors.onPrimary, fontWeight: '600' }}>Mark all read</Text>}
-        </Pressable>
-      ),
+      headerRight: () => <HeaderButton icon="checkmark-done-outline" label="Mark all read" onPress={() => markAllRead()} loading={markingAll} />,
     });
   }, [navigation, markAllRead, markingAll]);
 
@@ -122,7 +112,7 @@ export default function NotificationsScreen() {
           refreshControl={<RefreshControl refreshing={q.isRefetching && !q.isFetchingNextPage} onRefresh={() => void q.refetch()} colors={[colors.primary]} />}
           contentContainerStyle={{ flexGrow: 1, paddingBottom: spacing.xxl }}
           ListEmptyComponent={
-            <EmptyState icon="notifications-off-outline" title={filter === 'unread' ? 'No unread notifications' : 'No notifications'} message={anyUnread ? undefined : "You're all caught up."} />
+            <EmptyState icon="notifications-off-outline" title={filter === 'unread' ? 'No unread reminders' : 'No reminders'} message={anyUnread ? undefined : "You're all caught up."} />
           }
           ListFooterComponent={q.isFetchingNextPage ? <ActivityIndicator style={{ margin: spacing.lg }} color={colors.primary} /> : undefined}
         />
@@ -137,15 +127,15 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
-    minHeight: 64,
+    minHeight: 72,
     backgroundColor: colors.surface,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: 1,
     borderBottomColor: colors.border,
     alignItems: 'flex-start',
   },
   unread: { backgroundColor: colors.primaryLight },
-  title: { fontSize: font.md, color: colors.text },
-  body: { fontSize: font.sm, color: colors.textMuted, marginTop: 2 },
-  time: { fontSize: font.xs, color: colors.textFaint, marginTop: 4 },
+  title: { fontSize: font.body, color: colors.text },
+  body: { fontSize: font.caption, color: colors.textMuted, marginTop: 2 },
+  time: { fontSize: font.caption, color: colors.textMuted, marginTop: 4 },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.info, marginTop: 6 },
 });

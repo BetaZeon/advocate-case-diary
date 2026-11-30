@@ -10,12 +10,12 @@ export function CompanyChart({ data }: { data: DashboardData['company_distributi
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={rows} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 4 }} barGap={2}>
           <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
-          <XAxis type="number" allowDecimals={false} tick={{ fontSize: 12, fill: '#475569' }} />
-          <YAxis type="category" dataKey="name" width={150} tick={{ fontSize: 12, fill: '#334155' }} />
+          <XAxis type="number" allowDecimals={false} tick={{ fontSize: 15, fill: '#334155' }} />
+          <YAxis type="category" dataKey="name" width={180} tick={{ fontSize: 15, fill: '#0f172a' }} />
           <Tooltip cursor={{ fill: '#f1f5f9' }} />
-          <Legend wrapperStyle={{ fontSize: 12 }} />
-          <Bar dataKey="Active" fill="#1e3a8a" radius={[0, 3, 3, 0]} />
-          <Bar dataKey="Total" fill="#94a3b8" radius={[0, 3, 3, 0]} />
+          <Legend wrapperStyle={{ fontSize: 15 }} />
+          <Bar dataKey="Active" fill="#1d4ed8" radius={[0, 3, 3, 0]} />
+          <Bar dataKey="Total" fill="#64748b" radius={[0, 3, 3, 0]} />
         </BarChart>
       </ResponsiveContainer>
     </div>

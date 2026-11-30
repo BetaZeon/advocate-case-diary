@@ -2,7 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState, StyleSheet, View } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { InactivityMonitor, type AppStateName } from '@/session/inactivity';
-import { LOCK_IDLE_TIMEOUT_MS, type VerifyResult } from './pin';
+import { LOCK_IDLE_TIMEOUT_MS, type ResetTicket, type StartResetResult, type VerifyResult } from './pin';
+import { eraseEverything } from './eraseApp';
+import { RecoveryOfferModal } from './RecoveryOffer';
 import { pinVault } from './vault';
 
 export type LockStatus = 'loading' | 'setup' | 'locked' | 'unlocked';
@@ -14,8 +16,26 @@ export interface LockApi {
   /** Fingerprint / face unlock (only when enabled and enrolled). Resolves true when unlocked. */
   unlockWithBiometrics(): Promise<boolean>;
   lock(): void;
-  /** First run: store the PIN and unlock. */
-  completeSetup(pin: string): Promise<void>;
+  /** First run: store the PIN + the recovery code the user has written down, and unlock. */
+  completeSetup(pin: string, recoveryCode: string): Promise<void>;
+  /** True after "Erase and start again" until setup is completed (first-run screen shows the restore hint). */
+  erased: boolean;
+  /** Does the phone have its own screen lock (PIN / pattern / password)? */
+  deviceLockAvailable(): Promise<boolean>;
+  /** Show the phone's own screen-lock prompt. */
+  verifyWithDevice(promptMessage?: string): Promise<boolean>;
+  /** Forgotten PIN, step 1. */
+  startResetWithDevice(): Promise<StartResetResult | { ok: false; reason: 'device_failed' }>;
+  startResetWithCode(code: string): Promise<StartResetResult>;
+  /** Step 2: new PIN saved. Returns the new recovery code to show (null if unchanged). Stays locked until finishReset. */
+  completeReset(ticket: ResetTicket, newPin: string): Promise<string | null>;
+  finishReset(): void;
+  /** Check the PIN without changing the lock state (same attempt limits). */
+  verifyPin(pin: string): Promise<VerifyResult>;
+  newRecoveryCode(): string;
+  saveRecoveryCode(code: string): Promise<void>;
+  /** Last resort: wipes all data on the phone and returns to first-run setup. */
+  eraseAndStartAgain(): Promise<void>;
   changePin(current: string, next: string): Promise<VerifyResult>;
   biometricEnabled: boolean;
   biometricAvailable: boolean;
@@ -37,6 +57,29 @@ export function useLockStatus(): LockStatus | null {
   return useContext(LockContext)?.status ?? null;
 }
 
+async function deviceLockAvailable(): Promise<boolean> {
+  try {
+    return (await LocalAuthentication.getEnrolledLevelAsync()) >= LocalAuthentication.SecurityLevel.SECRET;
+  } catch {
+    return false;
+  }
+}
+
+async function verifyWithDevice(promptMessage = 'Verify it’s you'): Promise<boolean> {
+  if (!(await deviceLockAvailable())) return false;
+  try {
+    const r = await LocalAuthentication.authenticateAsync({
+      promptMessage,
+      promptDescription: 'Use your phone’s screen lock (PIN, pattern, password or fingerprint).',
+      cancelLabel: 'Cancel',
+      disableDeviceFallback: false,
+    });
+    return r.success;
+  } catch {
+    return false;
+  }
+}
+
 async function biometricsUsable(): Promise<boolean> {
   try {
     return (await LocalAuthentication.hasHardwareAsync()) && (await LocalAuthentication.isEnrolledAsync());
@@ -53,13 +96,17 @@ export function LockProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<LockStatus>('loading');
   const [biometricEnabled, setBioEnabled] = useState(false);
   const [biometricAvailable, setBioAvailable] = useState(false);
+  const [erased, setErased] = useState(false);
+  const [offerCode, setOfferCode] = useState<string | null>(null);
   const busyRef = useRef(false);
+  const resetDone = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const [isSet, bio, usable] = await Promise.all([pinVault.isSet(), pinVault.biometricEnabled(), biometricsUsable()]);
+      const [isSet, bio, usable, wasErased] = await Promise.all([pinVault.isSet(), pinVault.biometricEnabled(), biometricsUsable(), pinVault.wasErased()]);
       if (cancelled) return;
+      setErased(!isSet && wasErased);
       setBioEnabled(bio);
       setBioAvailable(usable);
       setStatus(isSet ? 'locked' : 'setup');
@@ -96,11 +143,28 @@ export function LockProvider({ children }: { children: ReactNode }) {
     return () => monitor.stop();
   }, [status, monitor]);
 
-  const unlock = useCallback(async (pin: string) => {
-    const r = await pinVault.verify(pin);
-    if (r.ok) setStatus('unlocked');
-    return r;
+  /** Installs from before recovery codes: offer one once, right after an unlock. */
+  const maybeOfferRecovery = useCallback(async () => {
+    try {
+      if ((await pinVault.hasRecoveryCode()) || (await pinVault.recoveryOffered())) return;
+      await pinVault.setRecoveryOffered();
+      setOfferCode(pinVault.newRecoveryCode());
+    } catch {
+      /* optional */
+    }
   }, []);
+
+  const unlock = useCallback(
+    async (pin: string) => {
+      const r = await pinVault.verify(pin);
+      if (r.ok) {
+        setStatus('unlocked');
+        void maybeOfferRecovery();
+      }
+      return r;
+    },
+    [maybeOfferRecovery],
+  );
 
   const unlockWithBiometrics = useCallback(async () => {
     if (!biometricEnabled || !(await biometricsUsable())) return false;
@@ -113,13 +177,36 @@ export function LockProvider({ children }: { children: ReactNode }) {
     if (r.success) {
       await pinVault.resetFailures();
       setStatus('unlocked');
+      void maybeOfferRecovery();
     }
     return r.success;
-  }, [biometricEnabled]);
+  }, [biometricEnabled, maybeOfferRecovery]);
 
-  const completeSetup = useCallback(async (pin: string) => {
+  const completeSetup = useCallback(async (pin: string, recoveryCode: string) => {
     await pinVault.setPin(pin);
+    await pinVault.saveRecoveryCode(recoveryCode);
+    await pinVault.clearErased();
+    setErased(false);
     setStatus('unlocked');
+  }, []);
+
+  const completeReset = useCallback(async (ticket: ResetTicket, newPin: string) => {
+    const r = await pinVault.completeReset(ticket, newPin);
+    resetDone.current = true;
+    return r.newRecoveryCode;
+  }, []);
+
+  const finishReset = useCallback(() => {
+    if (!resetDone.current) return;
+    resetDone.current = false;
+    setStatus('unlocked');
+  }, []);
+
+  const eraseAndStartAgain = useCallback(async () => {
+    await eraseEverything();
+    setBioEnabled(false);
+    setErased(true);
+    setStatus('setup');
   }, []);
 
   const setBiometricEnabled = useCallback(async (on: boolean) => {
@@ -138,6 +225,17 @@ export function LockProvider({ children }: { children: ReactNode }) {
       unlockWithBiometrics,
       lock: () => setStatus((s) => (s === 'unlocked' ? 'locked' : s)),
       completeSetup,
+      erased,
+      deviceLockAvailable,
+      verifyWithDevice,
+      startResetWithDevice: () => pinVault.startResetWithDeviceAuth(() => verifyWithDevice()),
+      startResetWithCode: (c) => pinVault.startResetWithRecoveryCode(c),
+      completeReset,
+      finishReset,
+      verifyPin: (p) => pinVault.verify(p),
+      newRecoveryCode: () => pinVault.newRecoveryCode(),
+      saveRecoveryCode: (c) => pinVault.saveRecoveryCode(c),
+      eraseAndStartAgain,
       changePin: (c, n) => pinVault.changePin(c, n),
       biometricEnabled,
       biometricAvailable,
@@ -147,7 +245,7 @@ export function LockProvider({ children }: { children: ReactNode }) {
         if (!b) monitor.notifyIdle();
       },
     }),
-    [status, unlock, unlockWithBiometrics, completeSetup, biometricEnabled, biometricAvailable, setBiometricEnabled, monitor],
+    [status, unlock, unlockWithBiometrics, completeSetup, erased, completeReset, finishReset, eraseAndStartAgain, biometricEnabled, biometricAvailable, setBiometricEnabled, monitor],
   );
 
   return (
@@ -161,6 +259,14 @@ export function LockProvider({ children }: { children: ReactNode }) {
       >
         {children}
       </View>
+      <RecoveryOfferModal
+        code={status === 'unlocked' ? offerCode : null}
+        onSaved={async (c) => {
+          await pinVault.saveRecoveryCode(c);
+          setOfferCode(null);
+        }}
+        onLater={() => setOfferCode(null)}
+      />
     </LockContext.Provider>
   );
 }

@@ -17,7 +17,7 @@ const digitsOnly = (v: string) => v.replace(/\D/g, '').slice(0, CODE_LENGTH);
 
 function NetworkTips() {
   return (
-    <ul className="mt-1 list-disc pl-5 text-xs">
+    <ul className="mt-1 list-disc space-y-1 pl-5 text-base">
       <li>Keep this computer on the same Wi-Fi as the phone, or connect it to the phone’s hotspot.</li>
       <li>On the phone, open Case Diary → Web portal and make sure it is started.</li>
       <li>Type the address exactly as shown on the phone, e.g. http://192.168.43.1:8080.</li>
@@ -28,7 +28,7 @@ function NetworkTips() {
 function PairError({ error }: { error: CmsError }) {
   if (error.code === 'NETWORK') {
     return (
-      <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+      <div role="alert" className="rounded-lg border border-red-300 bg-danger-soft px-4 py-3 text-base text-red-900">
         <p className="flex items-center gap-1.5 font-medium">
           <WifiOff className="size-4" aria-hidden /> Cannot reach your phone.
         </p>
@@ -44,7 +44,7 @@ function PairError({ error }: { error: CmsError }) {
     text = 'That code is not correct. Check the code on your phone’s Web portal screen and try again.';
   }
   return (
-    <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+    <div role="alert" className="rounded-lg border border-red-300 bg-danger-soft px-4 py-3 text-base text-red-900">
       {text}
     </div>
   );
@@ -112,16 +112,16 @@ function PairForm() {
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-4">
       <div>
-        <h1 className="flex items-center gap-2 text-lg font-semibold">
-          <Smartphone className="size-5 text-primary" aria-hidden /> Connect to your phone
+        <h1 className="flex items-center gap-2 text-3xl font-bold">
+          <Smartphone className="size-7 text-primary" aria-hidden /> Connect to your phone
         </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          On your phone open <span className="font-medium text-slate-700">Case Diary → Web portal</span> and enter the {CODE_LENGTH}-digit code shown
+        <p className="mt-2 text-lg text-text-secondary">
+          On your phone open <span className="font-semibold text-foreground">Case Diary → Web portal</span> and enter the {CODE_LENGTH}-digit code shown
           there.
         </p>
       </div>
       {notice && !pair.error ? (
-        <div role="status" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        <div role="status" className="rounded-lg border border-amber-300 bg-warning-soft px-4 py-3 text-base text-amber-900">
           {notice}
         </div>
       ) : null}
@@ -143,18 +143,18 @@ function PairForm() {
             autoComplete="one-time-code"
             maxLength={CODE_LENGTH}
             placeholder={'•'.repeat(CODE_LENGTH)}
-            className="h-12 text-center font-mono text-2xl tracking-[0.5em]"
+            className="min-h-16 text-center font-mono text-4xl font-bold tracking-[0.4em]"
           />
         )}
       </Field>
       <Field id="pair-device" label="Name for this computer" hint="Shown on the phone’s list of connected devices.">
         {(p) => <Input {...p} value={deviceName} onChange={(e) => setDeviceName(e.target.value)} maxLength={60} autoComplete="off" />}
       </Field>
-      <Button type="submit" disabled={pair.isPending} className="w-full">
+      <Button type="submit" size="lg" disabled={pair.isPending} className="w-full">
         <Link2 /> {pair.isPending ? 'Connecting…' : 'Connect'}
       </Button>
-      <div className="rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">
-        <p className="font-medium text-slate-700">Trouble connecting?</p>
+      <div className="rounded-lg bg-slate-50 px-4 py-3 text-base text-text-secondary">
+        <p className="font-semibold text-foreground">Trouble connecting?</p>
         <NetworkTips />
         {host ? <p className="mt-1">This page was opened from {host}.</p> : null}
       </div>

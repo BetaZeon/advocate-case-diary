@@ -14,8 +14,17 @@ import {
   type TextInputProps,
 } from 'react-native';
 import { formatDate } from '@cms/shared';
-import { colors, font, radius, spacing, TOUCH } from '@/theme';
+import { colors, font, radius, spacing, touch } from '@/theme';
 import { BottomSheet } from './BottomSheet';
+
+function FieldError({ message }: { message: string }) {
+  return (
+    <View style={s.errorRow} accessibilityLiveRegion="polite" accessibilityRole="alert">
+      <Ionicons name="alert-circle" size={18} color={colors.danger} />
+      <Text style={s.error}>{message}</Text>
+    </View>
+  );
+}
 
 // ---------------------------------------------------------------- TextField
 
@@ -36,12 +45,12 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function 
     <View style={s.field}>
       <Text style={s.label}>
         {label}
-        {required ? <Text style={{ color: colors.danger }}> *</Text> : null}
+        {required ? <Text style={s.required}> (required)</Text> : null}
       </Text>
       <View style={[s.inputWrap, focused && s.inputFocused, !!error && s.inputError, multiline && { alignItems: 'flex-start' }]}>
         <TextInput
           ref={ref}
-          placeholderTextColor={colors.textFaint}
+          placeholderTextColor={colors.placeholder}
           accessibilityLabel={label}
           style={[s.input, multiline && s.multiline, style]}
           multiline={multiline}
@@ -58,7 +67,7 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function 
         />
         {right}
       </View>
-      {error ? <Text style={s.error}>{error}</Text> : hint ? <Text style={s.hint}>{hint}</Text> : null}
+      {error ? <FieldError message={error} /> : hint ? <Text style={s.hint}>{hint}</Text> : null}
     </View>
   );
 });
@@ -106,7 +115,7 @@ export function DateField({ label, value, onChange, error, required, maximumDate
     <View style={s.field}>
       <Text style={s.label}>
         {label}
-        {required ? <Text style={{ color: colors.danger }}> *</Text> : null}
+        {required ? <Text style={s.required}> (required)</Text> : null}
       </Text>
       <Pressable
         accessibilityRole="button"
@@ -114,15 +123,15 @@ export function DateField({ label, value, onChange, error, required, maximumDate
         onPress={open}
         style={[s.inputWrap, !!error && s.inputError]}
       >
-        <Ionicons name="calendar-outline" size={18} color={colors.textMuted} />
-        <Text style={[s.input, s.pressText, !value && { color: colors.textFaint }]}>{value ? formatDate(value) : placeholder}</Text>
+        <Ionicons name="calendar-outline" size={20} color={colors.textMuted} />
+        <Text style={[s.input, s.pressText, !value && { color: colors.placeholder }]}>{value ? formatDate(value) : placeholder}</Text>
         {clearable && value ? (
           <Pressable accessibilityLabel={`Clear ${label}`} hitSlop={10} onPress={() => onChange(null)}>
-            <Ionicons name="close-circle" size={18} color={colors.textFaint} />
+            <Ionicons name="close-circle" size={18} color={colors.placeholder} />
           </Pressable>
         ) : null}
       </Pressable>
-      {error ? <Text style={s.error}>{error}</Text> : null}
+      {error ? <FieldError message={error} /> : null}
       {iosOpen ? (
         <DateTimePicker
           value={current ?? new Date()}
@@ -187,7 +196,7 @@ export function SelectField({
     <View style={s.field}>
       <Text style={s.label}>
         {label}
-        {required ? <Text style={{ color: colors.danger }}> *</Text> : null}
+        {required ? <Text style={s.required}> (required)</Text> : null}
       </Text>
       <Pressable
         accessibilityRole="button"
@@ -195,17 +204,17 @@ export function SelectField({
         onPress={() => setOpen(true)}
         style={[s.inputWrap, !!error && s.inputError]}
       >
-        <Text style={[s.input, s.pressText, !selected && { color: colors.textFaint }]} numberOfLines={1}>
+        <Text style={[s.input, s.pressText, !selected && { color: colors.placeholder }]} numberOfLines={1}>
           {loading ? 'Loading…' : (selected?.label ?? placeholder)}
         </Text>
-        <Ionicons name="chevron-down" size={18} color={colors.textMuted} />
+        <Ionicons name="chevron-down" size={20} color={colors.textMuted} />
       </Pressable>
-      {error ? <Text style={s.error}>{error}</Text> : null}
+      {error ? <FieldError message={error} /> : null}
       <BottomSheet visible={open} onClose={() => setOpen(false)} title={label}>
         {searchable ? (
           <View style={[s.inputWrap, { marginBottom: spacing.sm }]}>
-            <Ionicons name="search" size={18} color={colors.textMuted} />
-            <TextInput value={q} onChangeText={setQ} placeholder="Search" style={s.input} placeholderTextColor={colors.textFaint} autoFocus />
+            <Ionicons name="search" size={20} color={colors.textMuted} />
+            <TextInput value={q} onChangeText={setQ} placeholder="Search" style={s.input} placeholderTextColor={colors.placeholder} autoFocus />
           </View>
         ) : null}
         {allowClear && value ? (
@@ -264,7 +273,7 @@ export function SwitchRow({ label, description, value, onChange, disabled }: { l
       style={s.switchRow}
     >
       <View style={{ flex: 1 }}>
-        <Text style={s.optionText}>{label}</Text>
+        <Text style={[s.optionText, { fontWeight: '600' }]}>{label}</Text>
         {description ? <Text style={s.hint}>{description}</Text> : null}
       </View>
       <Switch
@@ -279,28 +288,30 @@ export function SwitchRow({ label, description, value, onChange, disabled }: { l
 }
 
 export const fieldStyles = StyleSheet.create({
-  field: { marginBottom: spacing.md },
-  label: { fontSize: font.sm, fontWeight: '600', color: colors.text, marginBottom: 6 },
+  field: { marginBottom: spacing.lg },
+  label: { fontSize: font.caption, fontWeight: '600', color: colors.textSecondary, marginBottom: 6 },
+  required: { fontSize: font.caption, fontWeight: '400', color: colors.textMuted },
   inputWrap: {
-    minHeight: TOUCH,
+    minHeight: touch.input,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
     backgroundColor: colors.surface,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: colors.borderStrong,
-    borderRadius: radius.md,
+    borderRadius: radius.input,
   },
-  inputFocused: { borderColor: colors.primary, borderWidth: 1.5 },
-  inputError: { borderColor: colors.danger },
-  input: { flex: 1, fontSize: font.md, color: colors.text, paddingVertical: 10 },
-  pressText: { paddingVertical: 12 },
-  multiline: { minHeight: 96, paddingTop: 12 },
-  error: { color: colors.danger, fontSize: font.xs, marginTop: 4 },
-  hint: { color: colors.textMuted, fontSize: font.xs, marginTop: 4 },
-  option: { minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.sm },
-  optionText: { fontSize: font.md, color: colors.text },
-  switchRow: { minHeight: TOUCH + 8, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm },
+  inputFocused: { borderColor: colors.primary, borderWidth: 2 },
+  inputError: { borderColor: colors.danger, borderWidth: 2 },
+  input: { flex: 1, fontSize: font.body, color: colors.text, paddingVertical: 12 },
+  pressText: { paddingVertical: 14 },
+  multiline: { minHeight: 110, paddingTop: 12 },
+  errorRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 6 },
+  error: { color: colors.danger, fontSize: font.caption, fontWeight: '600', flex: 1 },
+  hint: { color: colors.textMuted, fontSize: font.caption, marginTop: 6, lineHeight: 21 },
+  option: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.input, gap: spacing.sm },
+  optionText: { fontSize: font.body, color: colors.text },
+  switchRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm },
 });
 const s = fieldStyles;

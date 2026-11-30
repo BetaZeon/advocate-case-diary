@@ -26,7 +26,7 @@ export function Providers({ children }: { children: ReactNode }) {
     <QueryClientProvider client={queryClient}>
       <CmsClientProvider client={client}>
         {children}
-        <Toaster richColors position="top-right" closeButton />
+        <Toaster richColors position="top-right" closeButton duration={6000} toastOptions={{ style: { fontSize: '1rem' } }} />
       </CmsClientProvider>
     </QueryClientProvider>
   );

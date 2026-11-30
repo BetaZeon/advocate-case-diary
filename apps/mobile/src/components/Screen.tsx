@@ -13,4 +13,4 @@ export function Screen({ children, style, banners = true }: { children: ReactNod
   );
 }
 
-const styles = StyleSheet.create({ root: { flex: 1, backgroundColor: colors.bg } });
+const styles = StyleSheet.create({ root: { flex: 1, backgroundColor: colors.bg, borderTopWidth: 1, borderTopColor: colors.border } });

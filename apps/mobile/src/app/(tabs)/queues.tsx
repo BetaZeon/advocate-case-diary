@@ -1,7 +1,9 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { useDashboard } from '@cms/api';
-import { QUEUE_LABELS, type QueueKey } from '@cms/shared';
+import { QUEUE_DESCRIPTIONS, QUEUE_LABELS, type QueueKey } from '@cms/shared';
+import { StyleSheet, Text } from 'react-native';
+import { colors, font, spacing } from '@/theme';
 import { CaseList } from '@/components/CaseList';
 import { Screen } from '@/components/Screen';
 import { SearchBar } from '@/components/SearchBar';
@@ -53,6 +55,10 @@ export default function QueuesScreen() {
   return (
     <Screen>
       <SegmentedControl segments={segments} value={queue} onChange={setQueue} />
+      <Text style={styles.title} accessibilityRole="header">
+        {QUEUE_LABELS[queue]}
+      </Text>
+      <Text style={styles.desc}>{QUEUE_DESCRIPTIONS[queue]}</Text>
       <SearchBar value={search} onChange={setSearch} placeholder={`Search ${QUEUE_LABELS[queue]}`} />
       <CaseList
         key={queue}
@@ -66,3 +72,8 @@ export default function QueuesScreen() {
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  title: { fontSize: font.title, fontWeight: '700', color: colors.text, paddingHorizontal: spacing.lg, marginTop: spacing.xs },
+  desc: { fontSize: font.body, color: colors.textSecondary, paddingHorizontal: spacing.lg, marginTop: 2 },
+});

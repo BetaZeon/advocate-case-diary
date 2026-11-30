@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -6,12 +5,12 @@ import { useCase, useCaseActivity, type CaseDetail } from '@cms/api';
 import { ACTION_LABELS, LABELS, availableActions, formatDate, formatDateTime, formatINR, type CaseAction } from '@cms/shared';
 import { Screen } from '@/components/Screen';
 import { SegmentedControl } from '@/components/SegmentedControl';
-import { Button, Card, Chip, Divider, ErrorState, IconButton, InfoRow, LoadingView, SectionTitle } from '@/components/ui';
+import { Button, Card, Chip, Divider, ErrorState, HeaderButton, InfoRow, LoadingView, SectionTitle } from '@/components/ui';
 import { ActionFormSheet } from '@/features/actions/ActionFormSheet';
 import { CaseDocuments } from '@/features/documents/CaseDocuments';
-import { snapshotOf, statusChips } from '@/lib/caseStatus';
+import { currentStageText, snapshotOf, statusChips } from '@/lib/caseStatus';
 import { errorMessage } from '@/lib/errors';
-import { colors, font, spacing } from '@/theme';
+import { colors, font, lineHeight, radius, spacing } from '@/theme';
 
 type Tab = 'overview' | 'tracking' | 'documents' | 'activity';
 
@@ -146,11 +145,12 @@ export default function CaseDetailScreen() {
   const q = useCase(id);
   const [tab, setTab] = useState<Tab>(initialTab === 'documents' ? 'documents' : 'overview');
   const [action, setAction] = useState<CaseAction | null>(null);
+  const [moreActions, setMoreActions] = useState(false);
 
   const c = q.data;
   const actions = useMemo(() => (c ? availableActions(snapshotOf({ ...c, vakalatnama_status: c.vakalatnama.status, jawabdawa_stage: c.jawabdawa.stage, registration_status: c.registration.status })) : []), [c]);
 
-  if (q.isPending) return <LoadingView />;
+  if (q.isPending) return <LoadingView label="Loading case…" />;
   if (q.isError || !c) return <ErrorState message={errorMessage(q.error)} onRetry={() => void q.refetch()} />;
 
   const chips = statusChips({
@@ -161,7 +161,6 @@ export default function CaseDetailScreen() {
     close_reason: c.close_reason,
     archive_reason: c.archive_reason,
   });
-  const inactive = c.lifecycle === 'archived' || c.lifecycle === 'closed';
   const primary = actions.filter((a) => !DANGER_ACTIONS.has(a));
   const secondary = actions.filter((a) => DANGER_ACTIONS.has(a));
 
@@ -171,7 +170,7 @@ export default function CaseDetailScreen() {
         options={{
           title: c.case_code,
           headerRight: () => (
-            <IconButton icon="create-outline" label="Edit case" color={colors.onPrimary} onPress={() => router.push({ pathname: '/case/[id]/edit', params: { id: c.id } })} />
+            <HeaderButton icon="create-outline" label="Edit" onPress={() => router.push({ pathname: '/case/[id]/edit', params: { id: c.id } })} />
           ),
         }}
       />
@@ -181,13 +180,21 @@ export default function CaseDetailScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.header}>
-          <Text style={styles.title} selectable>
+          <Text style={styles.title} selectable accessibilityRole="header">
             {c.case_title}
+          </Text>
+          <Text style={styles.subtitle}>
+            {c.case_code}
+            {c.company?.name ? ` · ${c.company.name}` : ''}
           </Text>
           <Text style={styles.subtitle}>
             {c.claimant_name}
             {c.opposite_party_name ? ` vs ${c.opposite_party_name}` : ''}
           </Text>
+          <View style={styles.stage} testID="current-stage">
+            <Text style={styles.stageLabel}>Current stage</Text>
+            <Text style={styles.stageText}>{currentStageText({ ...c, vakalatnama_status: c.vakalatnama.status, jawabdawa_stage: c.jawabdawa.stage, registration_status: c.registration.status })}</Text>
+          </View>
           <View style={styles.chips}>
             {chips.map((ch) => (
               <Chip key={ch.key} label={ch.label} tone={ch.tone} />
@@ -196,18 +203,23 @@ export default function CaseDetailScreen() {
           </View>
           {actions.length > 0 ? (
             <View style={styles.actions}>
-              {primary.map((a) => (
-                <Button key={a} title={ACTION_LABELS[a]} icon="checkmark-circle-outline" onPress={() => setAction(a)} compact style={{ flexGrow: 1 }} />
+              {primary.map((a, i) => (
+                <Button
+                  key={a}
+                  title={ACTION_LABELS[a]}
+                  icon="checkmark-circle-outline"
+                  variant={i === 0 ? 'primary' : 'secondary'}
+                  fullWidth
+                  onPress={() => setAction(a)}
+                />
               ))}
-              {secondary.map((a) => (
-                <Button key={a} title={ACTION_LABELS[a]} variant="secondary" onPress={() => setAction(a)} compact style={{ flexGrow: 1 }} />
-              ))}
-            </View>
-          ) : null}
-          {inactive ? (
-            <View style={styles.inactiveNote}>
-              <Ionicons name="archive-outline" size={16} color={colors.textMuted} />
-              <Text style={styles.meta}>This case is {LABELS.lifecycle[c.lifecycle].toLowerCase()} — restore it to continue work.</Text>
+              {secondary.length > 0 ? (
+                primary.length === 0 || moreActions ? (
+                  secondary.map((a) => <Button key={a} title={ACTION_LABELS[a]} variant="secondary" destructive={a !== 'assign_to_other_advocate'} fullWidth onPress={() => setAction(a)} />)
+                ) : (
+                  <Button title="More options" icon="chevron-down" variant="ghost" fullWidth onPress={() => setMoreActions(true)} />
+                )
+              ) : null}
             </View>
           ) : null}
         </View>
@@ -215,9 +227,9 @@ export default function CaseDetailScreen() {
         <SegmentedControl<Tab>
           segments={[
             { key: 'overview', label: 'Overview' },
-            { key: 'tracking', label: 'Tracking' },
+            { key: 'tracking', label: 'Progress' },
             { key: 'documents', label: 'Documents' },
-            { key: 'activity', label: 'Activity' },
+            { key: 'activity', label: 'History' },
           ]}
           value={tab}
           onChange={setTab}
@@ -239,19 +251,21 @@ export default function CaseDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  header: { padding: spacing.lg, backgroundColor: colors.surface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, gap: spacing.xs },
-  title: { fontSize: font.xl, fontWeight: '700', color: colors.text },
-  subtitle: { fontSize: font.md, color: colors.textMuted },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: spacing.sm },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
-  inactiveNote: { flexDirection: 'row', gap: 6, alignItems: 'center', marginTop: spacing.sm },
-  meta: { fontSize: font.xs, color: colors.textMuted, marginTop: spacing.md, flexShrink: 1 },
-  noteLabel: { fontSize: font.xs, color: colors.textMuted, fontWeight: '700', marginTop: spacing.sm },
-  note: { fontSize: font.md, color: colors.text, marginTop: 2, lineHeight: 21 },
+  header: { margin: spacing.lg, marginBottom: spacing.sm, padding: spacing.lg, backgroundColor: colors.surface, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, gap: spacing.xs },
+  title: { fontSize: font.title, lineHeight: lineHeight.title, fontWeight: '700', color: colors.text },
+  subtitle: { fontSize: font.body, color: colors.textSecondary },
+  stage: { marginTop: spacing.md, padding: spacing.md, borderRadius: radius.button, backgroundColor: colors.primarySoft },
+  stageLabel: { fontSize: font.caption, fontWeight: '600', color: colors.textSecondary },
+  stageText: { fontSize: font.bodyLarge, lineHeight: lineHeight.bodyLarge, fontWeight: '600', color: colors.text, marginTop: 2 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
+  actions: { gap: spacing.sm, marginTop: spacing.lg },
+  meta: { fontSize: font.caption, color: colors.textMuted, marginTop: spacing.md, flexShrink: 1 },
+  noteLabel: { fontSize: font.caption, color: colors.textMuted, fontWeight: '700', marginTop: spacing.sm },
+  note: { fontSize: font.body, color: colors.text, marginTop: 2, lineHeight: lineHeight.body },
   timelineRow: { flexDirection: 'row', gap: spacing.md },
   timelineRail: { width: 12, alignItems: 'center' },
   timelineDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary, marginTop: 5 },
   timelineLine: { flex: 1, width: 2, backgroundColor: colors.border, marginTop: 2 },
   timelineText: { fontSize: font.md, color: colors.text },
-  timelineTime: { fontSize: font.xs, color: colors.textMuted, marginTop: 2 },
+  timelineTime: { fontSize: font.caption, color: colors.textMuted, marginTop: 2 },
 });

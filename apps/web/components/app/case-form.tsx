@@ -272,11 +272,11 @@ export function CaseForm({ existing }: { existing?: CaseDetail }) {
           <ul className="flex flex-col divide-y rounded-md border text-sm" aria-label="Matching cases">
             {duplicates?.map((d) => (
               <li key={`${d.id}-${d.match}`} className="flex flex-col gap-0.5 p-2.5">
-                <Link href={caseHref(d.id)} target="_blank" className="font-mono text-xs font-semibold text-primary hover:underline">
+                <Link href={caseHref(d.id)} target="_blank" className="font-mono text-sm font-semibold text-primary hover:underline">
                   {d.case_code}
                 </Link>
                 <span className="font-medium">{d.case_title}</span>
-                <span className="text-xs text-muted-foreground">Matches on {d.match === 'claim_number' ? 'claim number' : 'appointment ref. no.'}</span>
+                <span className="text-sm text-muted-foreground">Matches on {d.match === 'claim_number' ? 'claim number' : 'appointment ref. no.'}</span>
               </li>
             ))}
           </ul>
@@ -307,7 +307,7 @@ export function CaseForm({ existing }: { existing?: CaseDetail }) {
           </DialogHeader>
           <ul className="flex flex-col divide-y rounded-md border text-sm" aria-label="Matching cases">
             {(editDuplicates?.length ? editDuplicates : ['another case']).map((code) => (
-              <li key={code} className="p-2.5 font-mono text-xs font-semibold">
+              <li key={code} className="p-2.5 font-mono text-sm font-semibold">
                 {code}
               </li>
             ))}

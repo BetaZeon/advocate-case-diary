@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useCallback, useState, type ReactElement } from 'react';
-import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text } from 'react-native';
 import type { CaseListParams, QueueName } from '@cms/api';
 import type { CaseAction, CaseListItem } from '@cms/shared';
 import { ActionFormSheet } from '@/features/actions/ActionFormSheet';
@@ -8,7 +8,7 @@ import { primaryActionFor } from '@/features/actions/actionForm';
 import { errorMessage } from '@/lib/errors';
 import { useInfiniteCases } from '@/lib/useInfiniteCases';
 import { colors, font, spacing } from '@/theme';
-import { CASE_ROW_HEIGHT, CASE_ROW_WITH_ACTION_HEIGHT, CaseListRow } from './CaseListRow';
+import { CaseListRow } from './CaseListRow';
 import { EmptyState, ErrorState, LoadingView } from './ui';
 
 export interface CaseListProps {
@@ -28,7 +28,6 @@ const keyExtractor = (item: CaseListItem) => item.id;
 export function CaseList({ queue, params = {}, withActions, showDays, emptyTitle = 'No cases', emptyMessage, header }: CaseListProps) {
   const q = useInfiniteCases(queue, params);
   const [target, setTarget] = useState<{ item: CaseListItem; action: CaseAction } | null>(null);
-  const rowHeight = withActions ? CASE_ROW_WITH_ACTION_HEIGHT : CASE_ROW_HEIGHT;
 
   const onPress = useCallback((item: CaseListItem) => router.push({ pathname: '/case/[id]', params: { id: item.id } }), []);
   const onAction = useCallback((item: CaseListItem, action: CaseAction) => setTarget({ item, action }), []);
@@ -37,28 +36,17 @@ export function CaseList({ queue, params = {}, withActions, showDays, emptyTitle
     ({ item }: { item: CaseListItem }) => {
       const action = withActions ? primaryActionFor(queue, item) : null;
       return (
-        <View style={{ height: rowHeight }}>
-          <CaseListRow
-            item={item}
-            onPress={onPress}
-            primaryAction={action}
-            onAction={withActions ? onAction : undefined}
-           
-            showDays={showDays}
-          />
-        </View>
+        <CaseListRow item={item} onPress={onPress} primaryAction={action} onAction={withActions ? onAction : undefined} showDays={showDays} />
       );
     },
-    [withActions, queue, onPress, onAction, showDays, rowHeight],
+    [withActions, queue, onPress, onAction, showDays],
   );
-
-  const getItemLayout = useCallback((_: unknown, index: number) => ({ length: rowHeight, offset: rowHeight * index, index }), [rowHeight]);
 
   const onEndReached = useCallback(() => {
     if (q.hasNextPage && !q.isFetchingNextPage) void q.fetchNextPage();
   }, [q]);
 
-  if (q.isPending) return <LoadingView />;
+  if (q.isPending) return <LoadingView label="Loading cases…" />;
   if (q.isError && q.rows.length === 0) return <ErrorState message={errorMessage(q.error)} onRetry={() => void q.refetch()} />;
 
   return (
@@ -72,7 +60,6 @@ export function CaseList({ queue, params = {}, withActions, showDays, emptyTitle
         data={q.rows}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
-        getItemLayout={getItemLayout}
         onEndReached={onEndReached}
         onEndReachedThreshold={0.5}
         initialNumToRender={8}
@@ -94,5 +81,5 @@ export function CaseList({ queue, params = {}, withActions, showDays, emptyTitle
 }
 
 const styles = StyleSheet.create({
-  count: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, color: colors.textMuted, fontSize: font.sm },
+  count: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, color: colors.textSecondary, fontSize: font.caption, fontWeight: '600' },
 });

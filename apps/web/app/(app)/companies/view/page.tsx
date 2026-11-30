@@ -47,7 +47,7 @@ function CompanyDetail({ id }: { id: string }) {
           <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
             {items.map(([k, v]) => (
               <div key={k}>
-                <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{k}</dt>
+                <dt className="text-sm font-medium text-muted-foreground">{k}</dt>
                 <dd className="mt-0.5 whitespace-pre-wrap break-words text-sm">{v || '—'}</dd>
               </div>
             ))}

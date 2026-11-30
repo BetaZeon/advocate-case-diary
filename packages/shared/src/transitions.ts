@@ -128,6 +128,16 @@ export const QUEUE_LABELS: Record<QueueKey, string> = {
   archived: 'Archived / Closed',
 };
 
+/** One plain-language line per queue, shown under the label on dashboards and queue pickers. */
+export const QUEUE_DESCRIPTIONS: Record<QueueKey, string> = {
+  my_allocated: 'All active cases assigned to you',
+  vakalatnama_pending: 'Waiting for the signed vakalatnama',
+  jawabdawa_to_send: 'To prepare and send to the company',
+  jawabdawa_pending: 'Sent to the company, waiting for the signed copy',
+  registration_pending: 'Waiting for registration or your decision',
+  archived: 'Closed, transferred or assigned to another advocate',
+};
+
 /**
  * days_pending reference date per queue. All dates are IST calendar dates: the SQL views compute
  * private.today_ist() - ref, with timestamps converted as (ts at time zone 'Asia/Kolkata')::date.

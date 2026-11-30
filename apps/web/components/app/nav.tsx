@@ -11,6 +11,7 @@ import {
   FileSignature,
   FolderOpen,
   LayoutDashboard,
+  Plus,
   Scale,
   Send,
   Settings,
@@ -22,21 +23,39 @@ import { cn } from '@/lib/utils';
 import { normalizePath } from '@/lib/routes';
 
 type CountKey = keyof DashboardData['counts'];
+type NavItem = { href: string; label: string; icon: React.ComponentType<{ className?: string }>; count?: CountKey };
 
-export const NAV_ITEMS: { href: string; label: string; icon: React.ComponentType<{ className?: string }>; count?: CountKey }[] = [
-  { href: '/dashboard/', label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/queues/my_allocated/', label: 'My Allocated Cases', icon: Briefcase, count: 'my_allocated' },
-  { href: '/cases/', label: 'All Cases', icon: FolderOpen, count: 'total' },
-  { href: '/queues/vakalatnama_pending/', label: 'Vakalatnama Pending', icon: FileSignature, count: 'vakalatnama_pending' },
-  { href: '/queues/jawabdawa_pending/', label: 'Jawabdawa Pending', icon: FileClock, count: 'jawabdawa_pending' },
-  { href: '/queues/jawabdawa_to_send/', label: 'Jawabdawa To Be Sent', icon: Send, count: 'jawabdawa_to_send' },
-  { href: '/queues/registration_pending/', label: 'Registration Pending', icon: Stamp, count: 'registration_pending' },
-  { href: '/queues/archived/', label: 'Archived / Closed', icon: Archive, count: 'archived' },
-  { href: '/companies/', label: 'Companies', icon: Building2 },
-  { href: '/reports/', label: 'Reports', icon: BarChart3 },
-  { href: '/notifications/', label: 'Notifications', icon: Bell, count: 'unread_notifications' },
-  { href: '/settings/', label: 'Settings', icon: Settings },
+export const NAV_GROUPS: { heading: string; items: NavItem[] }[] = [
+  {
+    heading: 'Main',
+    items: [
+      { href: '/dashboard/', label: 'Dashboard', icon: LayoutDashboard },
+      { href: '/cases/', label: 'All Cases', icon: FolderOpen, count: 'total' },
+      { href: '/cases/new/', label: 'Add new case', icon: Plus },
+    ],
+  },
+  {
+    heading: 'Work to do',
+    items: [
+      { href: '/queues/my_allocated/', label: 'My Allocated Cases', icon: Briefcase, count: 'my_allocated' },
+      { href: '/queues/vakalatnama_pending/', label: 'Vakalatnama Pending', icon: FileSignature, count: 'vakalatnama_pending' },
+      { href: '/queues/jawabdawa_to_send/', label: 'Jawabdawa To Be Sent', icon: Send, count: 'jawabdawa_to_send' },
+      { href: '/queues/jawabdawa_pending/', label: 'Jawabdawa Pending', icon: FileClock, count: 'jawabdawa_pending' },
+      { href: '/queues/registration_pending/', label: 'Registration Pending', icon: Stamp, count: 'registration_pending' },
+      { href: '/queues/archived/', label: 'Archived / Closed', icon: Archive, count: 'archived' },
+    ],
+  },
+  {
+    heading: 'Office',
+    items: [
+      { href: '/companies/', label: 'Companies', icon: Building2 },
+      { href: '/reports/', label: 'Reports', icon: BarChart3 },
+      { href: '/notifications/', label: 'Reminders', icon: Bell, count: 'unread_notifications' },
+      { href: '/settings/', label: 'Settings', icon: Settings },
+    ],
+  },
 ];
+export const NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
 function isActive(rawPathname: string, rawHref: string): boolean {
   const pathname = normalizePath(rawPathname);
@@ -45,51 +64,57 @@ function isActive(rawPathname: string, rawHref: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
+export function SidebarNav({ onNavigate, footer }: { onNavigate?: () => void; footer?: React.ReactNode }) {
   const pathname = usePathname();
   const { data } = useDashboard();
   return (
-    <div className="flex h-full flex-col bg-navy-900 text-slate-200">
-      <Link href="/dashboard/" onClick={onNavigate} className="flex h-14 shrink-0 items-center gap-2 border-b border-white/10 px-4 text-white">
-        <Scale className="size-6" aria-hidden />
-        <span className="font-semibold tracking-tight">Advocate Case Diary</span>
+    <div className="flex h-full flex-col border-r bg-white text-foreground">
+      <Link href="/dashboard/" onClick={onNavigate} className="flex min-h-16 shrink-0 items-center gap-2.5 border-b px-5 text-foreground">
+        <Scale className="size-7 text-primary" aria-hidden />
+        <span className="text-lg font-bold leading-tight">Advocate Case Diary</span>
       </Link>
-      <nav aria-label="Main" className="flex-1 overflow-y-auto px-2 py-3">
-        <ul className="flex flex-col gap-0.5">
-          {NAV_ITEMS.map((item) => {
-            const active = isActive(pathname, item.href);
-            const count = item.count && data ? data.counts[item.count] : undefined;
-            const Icon = item.icon;
-            return (
-              <li key={item.href}>
-                <Link
-                  href={item.href}
-                  onClick={onNavigate}
-                  aria-current={active ? 'page' : undefined}
-                  className={cn(
-                    'flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-white',
-                    active && 'bg-white/15 font-medium text-white',
-                  )}
-                >
-                  <Icon className="size-4 shrink-0" />
-                  <span className="flex-1 truncate">{item.label}</span>
-                  {count !== undefined ? (
-                    <span
-                      data-testid={`nav-count-${item.count}`}
+      <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 py-3">
+        {NAV_GROUPS.map((g) => (
+          <div key={g.heading} className="mb-3 last:mb-0">
+            <h2 className="mb-1.5 px-3 text-sm font-bold uppercase tracking-wide text-muted-foreground">{g.heading}</h2>
+            <ul className="flex flex-col gap-1">
+              {g.items.map((item) => {
+                const active = isActive(pathname, item.href);
+                const count = item.count && data ? data.counts[item.count] : undefined;
+                const Icon = item.icon;
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      onClick={onNavigate}
+                      aria-current={active ? 'page' : undefined}
                       className={cn(
-                        'min-w-6 rounded-full px-1.5 py-0.5 text-center text-[11px] font-semibold tabular-nums',
-                        item.count === 'unread_notifications' && count > 0 ? 'bg-amber-500 text-navy-900' : 'bg-white/15 text-slate-100',
+                        'relative flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-base font-medium text-text-secondary transition-colors hover:bg-muted hover:text-foreground',
+                        active && 'bg-primary-soft font-semibold text-primary before:absolute before:inset-y-1.5 before:left-0 before:w-1 before:rounded-full before:bg-primary hover:bg-primary-soft hover:text-primary',
                       )}
                     >
-                      {count}
-                    </span>
-                  ) : null}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+                      <Icon className="size-5 shrink-0" />
+                      <span className="flex-1 leading-snug">{item.label}</span>
+                      {count !== undefined ? (
+                        <span
+                          data-testid={`nav-count-${item.count}`}
+                          className={cn(
+                            'min-w-8 rounded-full px-2 py-0.5 text-center text-sm font-bold tabular-nums',
+                            item.count === 'unread_notifications' && count > 0 ? 'bg-danger text-white' : 'bg-slate-100 text-text-secondary',
+                          )}
+                        >
+                          {count}
+                        </span>
+                      ) : null}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
       </nav>
+      {footer ? <div className="shrink-0 border-t p-3">{footer}</div> : null}
     </div>
   );
 }

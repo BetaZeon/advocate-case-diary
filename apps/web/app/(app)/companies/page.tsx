@@ -36,7 +36,7 @@ export default function CompaniesPage() {
       <Card className="overflow-hidden">
         <div className="flex flex-col gap-2 border-b p-3 sm:flex-row">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input
               type="search"
               value={search}
@@ -87,14 +87,14 @@ export default function CompaniesPage() {
                 return (
                   <TableRow key={c.id} data-company-name={c.name}>
                     <TableCell>
-                      <Link href={companyHref(c.id)} className="font-medium text-slate-900 hover:text-primary hover:underline">
+                      <Link href={companyHref(c.id)} className="font-medium text-foreground hover:text-primary hover:underline">
                         {c.name}
                       </Link>
-                      {c.email ? <span className="block text-xs text-muted-foreground">{c.email}</span> : null}
+                      {c.email ? <span className="block text-sm text-muted-foreground">{c.email}</span> : null}
                     </TableCell>
                     <TableCell className="text-sm">
                       {c.contact_person ?? '—'}
-                      {c.contact_number ? <span className="block text-xs text-muted-foreground">{c.contact_number}</span> : null}
+                      {c.contact_number ? <span className="block text-sm text-muted-foreground">{c.contact_number}</span> : null}
                     </TableCell>
                     <TableCell>
                       <Badge variant={c.status === 'active' ? 'success' : 'muted'} data-testid="company-status">

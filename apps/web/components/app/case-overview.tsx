@@ -11,8 +11,8 @@ function DL({ items }: { items: [string, ReactNode][] }) {
     <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
       {items.map(([k, v]) => (
         <div key={k} className="min-w-0">
-          <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{k}</dt>
-          <dd className="mt-0.5 break-words text-sm text-slate-900">{v === null || v === undefined || v === '' ? '—' : v}</dd>
+          <dt className="text-sm font-medium text-muted-foreground">{k}</dt>
+          <dd className="mt-0.5 break-words text-sm text-foreground">{v === null || v === undefined || v === '' ? '—' : v}</dd>
         </div>
       ))}
     </dl>
@@ -75,16 +75,16 @@ export function CaseOverview({ c }: { c: CaseDetail }) {
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
           <div>
-            <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Description</h3>
+            <h3 className="text-sm font-medium text-muted-foreground">Description</h3>
             <p className="mt-1 whitespace-pre-wrap text-sm">{c.description || '—'}</p>
           </div>
           <div>
-            <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Remarks</h3>
+            <h3 className="text-sm font-medium text-muted-foreground">Remarks</h3>
             <p className="mt-1 whitespace-pre-wrap text-sm">{c.remarks || '—'}</p>
           </div>
           {c.status_note ? (
             <div>
-              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Status note</h3>
+              <h3 className="text-sm font-medium text-muted-foreground">Status note</h3>
               <p className="mt-1 whitespace-pre-wrap text-sm">{c.status_note}</p>
             </div>
           ) : null}
@@ -164,7 +164,7 @@ function DLList({ items }: { items: [string, ReactNode][] }) {
       {items.map(([k, val]) => (
         <div key={k} className="flex justify-between gap-3 py-1.5">
           <dt className="text-muted-foreground">{k}</dt>
-          <dd className="text-right font-medium text-slate-800">{val === null || val === undefined || val === '' ? '—' : val}</dd>
+          <dd className="text-right font-medium text-foreground">{val === null || val === undefined || val === '' ? '—' : val}</dd>
         </div>
       ))}
     </dl>

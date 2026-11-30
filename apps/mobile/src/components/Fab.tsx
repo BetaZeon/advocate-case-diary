@@ -10,7 +10,7 @@ export function Fab({ icon = 'add', label, onPress, disabled }: { icon?: IconNam
       accessibilityLabel={label}
       onPress={onPress}
       disabled={disabled}
-      style={({ pressed }) => [styles.fab, pressed && { backgroundColor: colors.primaryDark }, disabled && { opacity: 0.5 }]}
+      style={({ pressed }) => [styles.fab, pressed && { backgroundColor: colors.primaryPressed }, disabled && { opacity: 0.5 }]}
     >
       <Ionicons name={icon} size={22} color={colors.onPrimary} />
       <Text style={styles.text}>{label}</Text>
@@ -23,9 +23,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: spacing.lg,
     bottom: spacing.lg,
-    minHeight: 54,
+    minHeight: 56,
     paddingHorizontal: spacing.lg + 2,
-    borderRadius: radius.pill,
+    borderRadius: radius.button,
     backgroundColor: colors.primary,
     flexDirection: 'row',
     alignItems: 'center',

@@ -20,10 +20,12 @@ import { portal, usePortal } from '@/webPortal';
 
 void SplashScreen.preventAutoHideAsync();
 
+/** White headers, dark 22/700 title, primary back chevron (MASTER.md §6). The 1px bottom border is drawn by <Screen>. */
 const stackScreenOptions = {
-  headerStyle: { backgroundColor: colors.primary },
-  headerTintColor: colors.onPrimary,
-  headerTitleStyle: { fontWeight: '700' as const },
+  headerStyle: { backgroundColor: colors.surface },
+  headerTintColor: colors.primary,
+  headerTitleStyle: { fontWeight: '700' as const, fontSize: font.title, color: colors.text },
+  headerShadowVisible: false,
   contentStyle: { backgroundColor: colors.bg },
 };
 
@@ -77,20 +79,21 @@ function AppShell() {
       <BackupScheduler />
       <Stack screenOptions={stackScreenOptions}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="case/new" options={{ title: 'New case' }} />
+        <Stack.Screen name="case/new" options={{ title: 'Add new case' }} />
         <Stack.Screen name="case/[id]/index" options={{ title: 'Case' }} />
         <Stack.Screen name="case/[id]/edit" options={{ title: 'Edit case' }} />
-        <Stack.Screen name="case/[id]/scan" options={{ title: 'Scan document' }} />
+        <Stack.Screen name="case/[id]/scan" options={{ title: 'Scan pages' }} />
         <Stack.Screen name="document/[id]" options={{ title: 'Document' }} />
         <Stack.Screen name="companies/index" options={{ title: 'Companies' }} />
-        <Stack.Screen name="companies/new" options={{ title: 'New company' }} />
+        <Stack.Screen name="companies/new" options={{ title: 'Add company' }} />
         <Stack.Screen name="companies/[id]" options={{ title: 'Company' }} />
         <Stack.Screen name="reports" options={{ title: 'Reports' }} />
-        <Stack.Screen name="archived" options={{ title: 'Archived / Closed' }} />
+        <Stack.Screen name="archived" options={{ title: 'Archived and closed' }} />
         <Stack.Screen name="settings" options={{ title: 'Settings' }} />
         <Stack.Screen name="change-pin" options={{ title: 'Change PIN' }} />
+        <Stack.Screen name="recovery-code" options={{ title: 'Recovery code' }} />
         <Stack.Screen name="web-portal" options={{ title: 'Web portal' }} />
-        <Stack.Screen name="backup" options={{ title: 'Backup' }} />
+        <Stack.Screen name="backup" options={{ title: 'Backup and restore' }} />
       </Stack>
       {/* A Modal (not an overlay) so the Android back button cannot reach the screens underneath. */}
       <Modal visible={lock.status === 'locked'} animationType="none" onRequestClose={() => {}} statusBarTranslucent>
@@ -129,7 +132,7 @@ function EngineGate() {
 export default function RootLayout() {
   return (
     <QueryClientProvider client={queryClient}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <View style={styles.flex}>
         <EngineGate />
       </View>

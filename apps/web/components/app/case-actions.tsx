@@ -18,8 +18,11 @@ export const QUEUE_PRIMARY_ACTIONS: Record<QueueKey | 'all', CaseAction[]> = {
 };
 
 const SHORT_LABELS: Partial<Record<CaseAction, string>> = {
-  mark_jawabdawa_sent: 'Mark as Sent',
-  mark_jawabdawa_prepared: 'Prepared',
+  mark_vakalatnama_received: 'Mark received',
+  mark_jawabdawa_sent: 'Mark as sent',
+  mark_jawabdawa_prepared: 'Mark prepared',
+  mark_jawabdawa_received: 'Mark received',
+  mark_registration_received: 'Mark received',
   transfer_to_allocated: 'Transfer',
   assign_to_other_advocate: 'Assigned to Another Advocate',
   restore_case: 'Restore',
@@ -41,14 +44,14 @@ export function RowActions({
   const primary = QUEUE_PRIMARY_ACTIONS[queue].filter((a) => allowed.includes(a));
   const rest = allowed.filter((a) => !primary.includes(a));
   return (
-    <div className="flex items-center justify-end gap-1.5">
+    <div className="flex flex-wrap items-center justify-end gap-2">
       {primary.map((a, i) => (
         <Button
           key={a}
           size="sm"
           variant={i === 0 ? 'default' : 'outline'}
           onClick={() => setAction(a)}
-          aria-label={`${ACTION_LABELS[a]} – ${caseLabel}`}
+          aria-label={`${SHORT_LABELS[a] ?? ACTION_LABELS[a]}: ${ACTION_LABELS[a]} – ${caseLabel}`}
         >
           {SHORT_LABELS[a] ?? ACTION_LABELS[a]}
         </Button>
@@ -56,8 +59,8 @@ export function RowActions({
       {rest.length > 0 ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="icon" variant="ghost" className="size-8" aria-label={`More actions – ${caseLabel}`}>
-              <MoreHorizontal />
+            <Button size="sm" variant="ghost" aria-label={`More actions – ${caseLabel}`}>
+              <MoreHorizontal /> More
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">

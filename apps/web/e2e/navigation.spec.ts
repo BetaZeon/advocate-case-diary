@@ -15,7 +15,7 @@ test('sidebar menu lists every BRD §16 entry with count badges; header shows th
     'Archived / Closed',
     'Companies',
     'Reports',
-    'Notifications',
+    'Reminders',
     'Settings',
   ]) {
     await expect(nav.getByRole('link', { name: new RegExp(`^${label.replace('/', '\\/')}`) })).toBeVisible();
@@ -46,20 +46,20 @@ test('notifications: bell, mark one read, mark all read', async ({ page, request
   const title = `New case added: ${res.case_code}`;
 
   await page.goto('/notifications/');
-  await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible();
-  const item = page.getByRole('list', { name: 'Notifications' }).getByRole('listitem').filter({ hasText: title });
+  await expect(page.getByRole('heading', { name: 'Reminders' })).toBeVisible();
+  const item = page.getByRole('list', { name: 'Reminders' }).getByRole('listitem').filter({ hasText: title });
   await expect(item).toHaveCount(1);
   await item.getByRole('button', { name: `Mark “${title}” as read` }).click();
   await expect(item.getByRole('button', { name: /as read/ })).toHaveCount(0);
 
-  await page.getByRole('button', { name: /Notifications, \d+ unread/ }).click();
-  await expect(page.getByRole('menuitem', { name: 'View all notifications' })).toBeVisible();
+  await page.getByRole('button', { name: /Reminders, \d+ unread/ }).click();
+  await expect(page.getByRole('menuitem', { name: 'See all reminders' })).toBeVisible();
   await page.keyboard.press('Escape');
 
   const markAll = page.getByRole('main').getByRole('button', { name: 'Mark all read' });
   if (await markAll.isEnabled()) {
     await markAll.click();
-    await expect(page.getByRole('button', { name: 'Notifications, 0 unread' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reminders, 0 unread' })).toBeVisible();
   }
   expect(await api.call<number>('unread_notification_count')).toBe(0);
 });
@@ -104,7 +104,7 @@ test('settings: profile saves through update_profile; connection box shows the p
 test('mobile width shows the drawer menu', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto('/dashboard/');
-  await page.getByRole('button', { name: 'Open menu' }).click();
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('link', { name: /^Companies/ }).click();
   await page.waitForURL('**/companies/');

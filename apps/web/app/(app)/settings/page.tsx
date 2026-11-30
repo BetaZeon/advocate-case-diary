@@ -126,7 +126,7 @@ function ConnectionInfo() {
       <dl className="grid gap-3 sm:grid-cols-3">
         {rows.map(([k, v]) => (
           <div key={k}>
-            <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{k}</dt>
+            <dt className="text-sm font-medium text-muted-foreground">{k}</dt>
             <dd className="mt-0.5 break-words" data-testid={k === 'Phone address' ? 'phone-address' : undefined}>
               {v}
             </dd>

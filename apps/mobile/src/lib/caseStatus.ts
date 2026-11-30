@@ -52,3 +52,27 @@ export function daysLabel(days: number | null | undefined): string | null {
   if (days <= 0) return 'Today';
   return days === 1 ? '1 day' : `${days} days`;
 }
+
+type StageFields = Pick<CaseListItem, 'lifecycle' | 'vakalatnama_status' | 'jawabdawa_stage' | 'registration_status' | 'close_reason' | 'archive_reason'>;
+
+/** "Current stage" in plain words for the case header. */
+export function currentStageText(c: StageFields): string {
+  if (c.lifecycle === 'closed') return `Closed${c.close_reason ? ` (${LABELS.closeReason[c.close_reason]})` : ''}. Restore it to continue work.`;
+  if (c.lifecycle === 'archived') return `Archived${c.archive_reason ? ` (${LABELS.archiveReason[c.archive_reason]})` : ''}. Restore it to continue work.`;
+  if (c.lifecycle === 'registration_pending') {
+    if (c.registration_status === 'sent') return 'Sent for registration. Waiting for the registered copy.';
+    if (c.registration_status === 'received_awaiting_decision') return 'Registered copy received. Decide what happens next.';
+    return 'Registration pending.';
+  }
+  if (c.vakalatnama_status !== 'received') return 'Waiting for the signed Vakalatnama.';
+  switch (c.jawabdawa_stage) {
+    case 'pending_preparation':
+      return 'Vakalatnama received. Jawabdawa to be prepared.';
+    case 'prepared':
+      return 'Jawabdawa prepared. Send it to the company.';
+    case 'sent_to_company':
+      return 'Jawabdawa sent to the company. Waiting for the signed copy.';
+    default:
+      return 'Signed Jawabdawa received. Nothing pending.';
+  }
+}

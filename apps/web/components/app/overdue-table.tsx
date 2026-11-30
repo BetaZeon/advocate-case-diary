@@ -25,7 +25,7 @@ export function OverdueTable({ rows }: { rows: (CaseListItem & { queue: QueueKey
         {rows.map((r) => (
           <TableRow key={`${r.id}-${r.queue}`} className="bg-red-50/40" data-case-code={r.case_code}>
             <TableCell>
-              <Link href={caseHref(r.id)} className="font-mono text-xs font-semibold text-primary hover:underline">
+              <Link href={caseHref(r.id)} className="font-mono text-sm font-semibold text-primary hover:underline">
                 {r.case_code}
               </Link>
               <span className="block max-w-64 truncate text-sm">{r.case_title}</span>

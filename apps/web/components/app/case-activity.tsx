@@ -47,12 +47,12 @@ export function CaseActivityTimeline({ caseId }: { caseId: string }) {
             return (
               <li key={a.id} className="mb-5 ml-5 last:mb-0">
                 <span className={cn('absolute -left-[6px] mt-1.5 size-3 rounded-full ring-4 ring-white', EVENT_COLOR[a.event_type] ?? 'bg-blue-500')} aria-hidden />
-                <time className="text-xs text-muted-foreground" dateTime={a.occurred_at}>
+                <time className="text-sm text-muted-foreground" dateTime={a.occurred_at}>
                   {formatDateTime(a.occurred_at)}
                 </time>
-                <p className="text-sm font-medium text-slate-900">{a.description}</p>
+                <p className="text-sm font-medium text-foreground">{a.description}</p>
                 {meta.length > 0 ? (
-                  <p className="mt-0.5 text-xs text-slate-600">
+                  <p className="mt-0.5 text-sm text-muted-foreground">
                     {meta.map(([k, v]) => `${META_LABELS[k]}: ${String(v)}`).join(' · ')}
                   </p>
                 ) : null}

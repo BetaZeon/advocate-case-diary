@@ -19,5 +19,6 @@ export const pinVault = new PinVault({
   store: secureStore,
   sha256Hex: (text) => Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, text, { encoding: Crypto.CryptoEncoding.HEX }),
   randomHex: (n) => toHex(Crypto.getRandomBytes(n)),
+  randomBytes: (n) => Crypto.getRandomBytes(n),
   now: Date.now,
 });

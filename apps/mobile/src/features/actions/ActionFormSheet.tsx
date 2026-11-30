@@ -65,9 +65,9 @@ function ActionForm({ target, action, onClose, onDone }: { target: ActionTarget;
         },
       });
     if (CONFIRM_ACTIONS.has(action)) {
-      Alert.alert(`${ACTION_LABELS[action]}?`, `${target.case_code} — ${target.case_title}\n\n${CONFIRM_TEXT[action] ?? ''}`, [
+      Alert.alert(`${ACTION_LABELS[action]}?`, `${CONFIRM_TEXT[action] ?? ''}\n\n${target.case_code} · ${target.case_title}`, [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Confirm', style: action === 'close_case' || action === 'archive_case' ? 'destructive' : 'default', onPress: run },
+        { text: ACTION_LABELS[action], style: action === 'close_case' || action === 'archive_case' ? 'destructive' : 'default', onPress: run },
       ]);
     } else {
       run();
@@ -85,7 +85,7 @@ function ActionForm({ target, action, onClose, onDone }: { target: ActionTarget;
         <>
           <Button title="Cancel" variant="secondary" onPress={onClose} style={{ flex: 1 }} />
           <Button
-            title="Save"
+            title={ACTION_LABELS[action]}
             icon="checkmark"
             onPress={submit}
             loading={mutation.isPending}
@@ -137,7 +137,7 @@ function ActionForm({ target, action, onClose, onDone }: { target: ActionTarget;
           maxLength={1000}
           placeholder={f.remarksRequired ? 'e.g. Company reassigned the matter to its panel advocate' : 'Optional'}
         />
-        {CONFIRM_ACTIONS.has(action) ? <Text style={{ color: colors.textMuted, fontSize: font.sm, marginBottom: spacing.sm }}>{CONFIRM_TEXT[action]}</Text> : null}
+        {CONFIRM_ACTIONS.has(action) ? <Text style={{ color: colors.textMuted, fontSize: font.caption, marginBottom: spacing.sm }}>{CONFIRM_TEXT[action]}</Text> : null}
         <InlineError message={mutation.error ? errorMessage(mutation.error) : null} />
       </View>
     </BottomSheet>

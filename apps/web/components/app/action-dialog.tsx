@@ -140,15 +140,15 @@ function ActionForm({ caseId, caseLabel, action, onOpenChange, onDone }: ActionD
   return (
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
           <DialogHeader>
-            <DialogTitle>{label}</DialogTitle>
+            <DialogTitle>{label}?</DialogTitle>
             <DialogDescription>
-              {caseLabel ? <span className="font-medium text-slate-700">{caseLabel}. </span> : null}
+              {caseLabel ? <span className="font-medium text-text-secondary">{caseLabel}. </span> : null}
               {ACTION_DESCRIPTIONS[action]}
             </DialogDescription>
           </DialogHeader>
           {needsConfirm ? (
-            <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="note">
-              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <div className="flex gap-2 rounded-lg border border-amber-300 bg-warning-soft p-4 text-base text-amber-900" role="note">
+              <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden />
               <span>Please confirm: this changes where the case appears. Click “Confirm” to proceed.</span>
             </div>
           ) : null}

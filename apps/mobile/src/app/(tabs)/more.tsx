@@ -12,7 +12,7 @@ import { usePortal } from '@/webPortal';
 
 function Item({ icon, label, onPress, danger, detail }: { icon: IconName; label: string; onPress: () => void; danger?: boolean; detail?: string }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [styles.item, pressed && { backgroundColor: colors.neutralBg }]}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={detail ? `${label}, ${detail}` : label} style={({ pressed }) => [styles.item, pressed && { backgroundColor: colors.neutralBg }]}>
       <Ionicons name={icon} size={22} color={danger ? colors.danger : colors.primary} />
       <Text style={[styles.label, danger && { color: colors.danger }]}>{label}</Text>
       {detail ? <Text style={styles.detail}>{detail}</Text> : null}
@@ -52,11 +52,11 @@ export default function MoreScreen() {
         <View style={styles.group}>
           <Item icon="business-outline" label="Companies" onPress={go('/companies')} />
           <Item icon="bar-chart-outline" label="Reports" onPress={go('/reports')} />
-          <Item icon="archive-outline" label="Archived / Closed cases" onPress={go('/archived')} />
+          <Item icon="archive-outline" label="Archived and closed cases" onPress={go('/archived')} />
         </View>
         <View style={styles.group}>
           <Item icon="laptop-outline" label="Web portal" detail={portal.running ? 'On' : undefined} onPress={go('/web-portal')} />
-          <Item icon="cloud-upload-outline" label="Backup & restore" onPress={go('/backup' as Href)} />
+          <Item icon="cloud-upload-outline" label="Backup and restore" onPress={go('/backup' as Href)} />
         </View>
         <View style={styles.group}>
           <Item icon="settings-outline" label="Settings" onPress={go('/settings')} />
@@ -77,9 +77,9 @@ const styles = StyleSheet.create({
   profile: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.lg },
   avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   name: { fontSize: font.lg, fontWeight: '700', color: colors.text },
-  group: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: 'hidden', marginBottom: spacing.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  item: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 56, paddingHorizontal: spacing.lg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  label: { flex: 1, fontSize: font.md, color: colors.text, fontWeight: '500' },
+  group: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: 'hidden', marginBottom: spacing.lg, borderWidth: 1, borderColor: colors.border },
+  item: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 64, paddingHorizontal: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.border },
+  label: { flex: 1, fontSize: font.body, color: colors.text, fontWeight: '600' },
   detail: { fontSize: font.sm, color: colors.textMuted },
-  version: { textAlign: 'center', color: colors.textFaint, fontSize: font.xs, marginTop: spacing.md },
+  version: { textAlign: 'center', color: colors.textMuted, fontSize: font.caption, marginTop: spacing.md },
 });

@@ -15,7 +15,7 @@ export default function AllCasesPage() {
         actions={
           <Button asChild>
             <Link href="/cases/new/">
-              <Plus /> New Case
+              <Plus /> Add new case
             </Link>
           </Button>
         }

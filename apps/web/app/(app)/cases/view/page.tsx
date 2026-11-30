@@ -55,7 +55,7 @@ function CaseDetailInner({ id }: { id: string }) {
               <p className="font-mono text-sm font-semibold text-primary" data-testid="case-code">
                 {c.case_code}
               </p>
-              <h1 className="mt-0.5 text-xl font-semibold text-slate-900 sm:text-2xl">{c.case_title}</h1>
+              <h1 className="mt-0.5 text-xl font-semibold text-foreground sm:text-2xl">{c.case_title}</h1>
               <p className="mt-1 text-sm text-muted-foreground">
                 {c.company.name}
                 {c.case_number ? ` · Case No. ${c.case_number}` : ''} · Last updated {formatDateTime(c.updated_at)}

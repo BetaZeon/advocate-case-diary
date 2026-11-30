@@ -84,25 +84,25 @@ export function CaseTable({
         id: 'case_code',
         header: 'Case ID',
         cell: ({ row }) => (
-          <Link href={caseHref(row.original.id)} className="whitespace-nowrap font-mono text-xs font-semibold text-primary hover:underline">
+          <Link href={caseHref(row.original.id)} className="whitespace-nowrap font-mono text-sm font-semibold text-primary hover:underline">
             {row.original.case_code}
           </Link>
         ),
       },
-      { id: 'case_number', header: 'Case No.', cell: ({ row }) => <span className="whitespace-nowrap text-xs">{row.original.case_number ?? '—'}</span> },
+      { id: 'case_number', header: 'Case No.', cell: ({ row }) => <span className="whitespace-nowrap text-sm">{row.original.case_number ?? '—'}</span> },
       {
         id: 'case_title',
         header: 'Title',
         cell: ({ row }) => (
           <div className="min-w-48 max-w-72">
-            <Link href={caseHref(row.original.id)} className="line-clamp-2 font-medium text-slate-900 hover:underline">
+            <Link href={caseHref(row.original.id)} className="line-clamp-2 font-medium text-foreground hover:underline">
               {row.original.case_title}
             </Link>
-            <span className="block truncate text-xs text-muted-foreground">Claimant: {row.original.claimant_name}</span>
+            <span className="block truncate text-sm text-muted-foreground">Claimant: {row.original.claimant_name}</span>
           </div>
         ),
       },
-      { id: 'company_name', header: 'Company', cell: ({ row }) => <span className="line-clamp-2 min-w-32 max-w-44 text-xs">{row.original.company_name}</span> },
+      { id: 'company_name', header: 'Company', cell: ({ row }) => <span className="line-clamp-2 min-w-32 max-w-44 text-sm">{row.original.company_name}</span> },
       { id: 'appointment_date', header: 'Appointment', cell: ({ row }) => <span className="whitespace-nowrap">{formatDate(row.original.appointment_date)}</span> },
     ];
     if (queue === 'jawabdawa_pending') {
@@ -125,7 +125,7 @@ export function CaseTable({
         header: 'Days Pending',
         cell: ({ row }) => (
           <span className="flex items-center gap-1.5 whitespace-nowrap">
-            <span className={cn('tabular-nums font-semibold', row.original.is_overdue ? 'text-red-700' : 'text-slate-700')}>
+            <span className={cn('tabular-nums font-semibold', row.original.is_overdue ? 'text-red-700' : 'text-text-secondary')}>
               {row.original.days_pending ?? '—'}
             </span>
             {row.original.is_overdue ? <Badge variant="danger">Overdue</Badge> : null}
@@ -143,7 +143,7 @@ export function CaseTable({
       {
         id: 'last_updated_at',
         header: 'Last Updated',
-        cell: ({ row }) => <span className="whitespace-nowrap text-xs text-slate-600">{formatDateTime(row.original.last_updated_at)}</span>,
+        cell: ({ row }) => <span className="whitespace-nowrap text-sm text-muted-foreground">{formatDateTime(row.original.last_updated_at)}</span>,
       },
     );
     cols.push({
@@ -189,7 +189,7 @@ export function CaseTable({
     <Card className="overflow-hidden">
       <div className="flex flex-col gap-2 border-b p-3 sm:flex-row sm:items-center">
         <form onSubmit={submitSearch} className="relative flex-1" role="search">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input
             type="search"
             value={searchDraft}
@@ -233,7 +233,7 @@ export function CaseTable({
                           <button
                             type="button"
                             onClick={() => toggleSort(h.column.id)}
-                            className="inline-flex items-center gap-1 uppercase hover:text-slate-900"
+                            className="inline-flex items-center gap-1 uppercase hover:text-foreground"
                           >
                             {flexRender(h.column.columnDef.header, h.getContext())}
                             {active ? ascending ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" /> : <ArrowUpDown className="size-3 opacity-40" />}

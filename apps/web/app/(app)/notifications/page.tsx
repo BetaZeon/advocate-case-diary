@@ -22,14 +22,14 @@ function NotificationsInner() {
   const unread = useUnreadCount();
   const markRead = useMarkRead();
   const markAll = useMarkAllRead({
-    onSuccess: (n) => toast.success(`${n} notification${n === 1 ? '' : 's'} marked as read`),
+    onSuccess: (n) => toast.success(`${n} reminder${n === 1 ? '' : 's'} marked as read`),
     onError: (e) => toast.error(e.message),
   });
 
   return (
     <>
       <PageHeader
-        title="Notifications"
+        title="Reminders"
         description={unread.data !== undefined ? `${unread.data} unread` : undefined}
         actions={
           <>
@@ -48,11 +48,11 @@ function NotificationsInner() {
         ) : q.isError ? (
           <ErrorState error={q.error} onRetry={() => void q.refetch()} />
         ) : (q.data?.rows.length ?? 0) === 0 ? (
-          <EmptyState title={unreadOnly ? 'No unread notifications' : 'No notifications yet'} />
+          <EmptyState title={unreadOnly ? 'No unread reminders' : 'No reminders yet'} />
         ) : (
-          <ul className="divide-y" aria-label="Notifications">
+          <ul className="divide-y" aria-label="Reminders">
             {q.data?.rows.map((n) => (
-              <li key={n.id} className={cn('flex items-start gap-3 px-4 py-3', !n.read_at && 'bg-blue-50/50')}>
+              <li key={n.id} className={cn('flex items-start gap-3 px-4 py-3', !n.read_at && 'bg-primary-soft')}>
                 <span className={cn('mt-1.5 size-2 shrink-0 rounded-full', n.read_at ? 'bg-transparent' : 'bg-primary')} aria-hidden />
                 <button
                   type="button"
@@ -63,9 +63,9 @@ function NotificationsInner() {
                     if (n.case_id) router.push(caseHref(n.case_id));
                   }}
                 >
-                  <span className={cn('block text-sm', !n.read_at ? 'font-semibold text-slate-900' : 'text-slate-700')}>{n.title}</span>
+                  <span className={cn('block text-base', !n.read_at ? 'font-semibold text-foreground' : 'text-text-secondary')}>{n.title}</span>
                   {n.body ? <span className="block text-sm text-muted-foreground">{n.body}</span> : null}
-                  <span className="text-xs text-slate-400">{formatDateTime(n.created_at)}</span>
+                  <span className="text-sm text-muted-foreground">{formatDateTime(n.created_at)}</span>
                 </button>
                 {!n.read_at ? (
                   <Button variant="ghost" size="sm" onClick={() => markRead.mutate(n.id)} aria-label={`Mark “${n.title}” as read`}>

@@ -171,7 +171,7 @@ function UploadPanel({ caseId }: { caseId: string }) {
               ))}
             </NativeSelect>
             {catError ? (
-              <p role="alert" className="text-xs font-medium text-destructive">
+              <p role="alert" className="text-sm font-medium text-destructive">
                 {catError}
               </p>
             ) : null}
@@ -192,8 +192,8 @@ function UploadPanel({ caseId }: { caseId: string }) {
             dragging ? 'border-primary bg-primary-50' : 'border-slate-300 bg-slate-50/50',
           )}
         >
-          <UploadCloud className="size-8 text-slate-400" aria-hidden />
-          <p className="text-sm text-slate-700">Drag &amp; drop files here, or</p>
+          <UploadCloud className="size-8 text-muted-foreground" aria-hidden />
+          <p className="text-sm text-text-secondary">Drag &amp; drop files here, or</p>
           <Button type="button" size="sm" onClick={() => inputRef.current?.click()} disabled={busy}>
             Choose files
           </Button>
@@ -236,10 +236,10 @@ function UploadPanel({ caseId }: { caseId: string }) {
                       <div className="h-full bg-primary transition-[width] duration-150" style={{ width: `${Math.round((i.progress ?? 0) * 100)}%` }} />
                     </div>
                   ) : null}
-                  {i.error ? <p className="text-xs text-red-700">{i.error}</p> : null}
+                  {i.error ? <p className="text-sm text-red-700">{i.error}</p> : null}
                 </div>
-                <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(i.file.size)}</span>
-                <span className="w-20 shrink-0 text-right text-xs">
+                <span className="shrink-0 text-sm text-muted-foreground">{formatBytes(i.file.size)}</span>
+                <span className="w-20 shrink-0 text-right text-sm">
                   {i.state === 'uploading'
                     ? (i.progress ?? 0) >= 1
                       ? 'Saving…'
@@ -483,7 +483,7 @@ export function CaseDocuments({ caseId }: { caseId: string }) {
                   <TableRow key={d.id} data-doc-name={d.file_name}>
                     <TableCell>
                       <span className="flex items-center gap-2">
-                        {d.mime_type.startsWith('image/') ? <ImageIcon className="size-4 text-slate-400" aria-hidden /> : <FileText className="size-4 text-slate-400" aria-hidden />}
+                        {d.mime_type.startsWith('image/') ? <ImageIcon className="size-4 text-muted-foreground" aria-hidden /> : <FileText className="size-4 text-muted-foreground" aria-hidden />}
                         <span className="max-w-72 truncate font-medium">{d.file_name}</span>
                       </span>
                     </TableCell>
@@ -491,7 +491,7 @@ export function CaseDocuments({ caseId }: { caseId: string }) {
                       <Badge variant="secondary">{d.category?.name ?? '—'}</Badge>
                     </TableCell>
                     <TableCell className="whitespace-nowrap">{formatBytes(d.size_bytes)}</TableCell>
-                    <TableCell className="whitespace-nowrap text-xs">{formatDateTime(d.uploaded_at)}</TableCell>
+                    <TableCell className="whitespace-nowrap text-sm">{formatDateTime(d.uploaded_at)}</TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
                         {isPreviewable(d.mime_type) ? (
@@ -544,7 +544,7 @@ export function CaseDocuments({ caseId }: { caseId: string }) {
               {trash.data?.map((d) => (
                 <li key={d.id} className="flex items-center gap-3 px-4 py-2 text-sm" data-trash-name={d.file_name}>
                   <span className="min-w-0 flex-1 truncate">{d.file_name}</span>
-                  <span className="hidden text-xs text-muted-foreground sm:inline">Deleted {formatDateTime(d.deleted_at)}</span>
+                  <span className="hidden text-sm text-muted-foreground sm:inline">Deleted {formatDateTime(d.deleted_at)}</span>
                   <Button size="sm" variant="outline" onClick={() => doRestore(d)} disabled={restore.isPending} aria-label={`Restore ${d.file_name}`}>
                     <RotateCcw /> Restore
                   </Button>

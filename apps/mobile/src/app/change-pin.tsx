@@ -6,7 +6,7 @@ import { Button, Card, InlineError } from '@/components/ui';
 import { useLock } from '@/lock/LockProvider';
 import { formatWait, pinProblem, PIN_MAX_LENGTH, PIN_MIN_LENGTH } from '@/lock/pin';
 import { PinInput } from '@/lock/PinInput';
-import { colors, font, spacing } from '@/theme';
+import { colors, spacing } from '@/theme';
 
 export default function ChangePinScreen() {
   const lock = useLock();
@@ -48,10 +48,10 @@ export default function ChangePinScreen() {
           <InlineError message={error} />
           <Button title="Change PIN" icon="checkmark" onPress={save} loading={busy} disabled={current.length < PIN_MIN_LENGTH} />
         </Card>
-        <Text style={styles.note}>Forgot your PIN? There is no recovery: reinstalling the app deletes all data on the phone, so keep a backup.</Text>
+        <Text style={styles.note}>Forgot your PIN? On the lock screen tap “Forgot PIN?” to set a new one with your phone’s screen lock or your recovery code (Settings → Recovery code).</Text>
       </ScrollView>
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({ note: { color: colors.textMuted, fontSize: font.sm } });
+const styles = StyleSheet.create({ note: { color: colors.textMuted, fontSize: 15, lineHeight: 21 } });

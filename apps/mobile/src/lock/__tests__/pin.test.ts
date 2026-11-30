@@ -16,6 +16,7 @@ function setup() {
     store,
     sha256Hex: async (s) => createHash('sha256').update(s).digest('hex'),
     randomHex: () => `salt${++saltSeq}`.padEnd(32, '0'),
+    randomBytes: (n) => new Uint8Array(n).map((_, i) => i * 7 + saltSeq),
     now: () => t,
   });
   return { vault, data, advance: (ms: number) => (t += ms) };

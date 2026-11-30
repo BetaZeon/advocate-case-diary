@@ -4,11 +4,11 @@ test('inactivity: warning with "Stay connected", then automatic disconnect in ev
   // test hook: shorten the 30-minute timeout to 8 s (the override can only shorten it); warning = last 4 s
   await context.addInitScript(() => window.localStorage.setItem('cms:idle-timeout-ms', '8000'));
   await page.goto('/dashboard/');
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
   const second = await context.newPage();
   await second.goto('/notifications/');
-  await expect(second.getByRole('heading', { name: 'Notifications' })).toBeVisible();
+  await expect(second.getByRole('heading', { name: 'Reminders' })).toBeVisible();
 
   const warning = page.getByRole('dialog', { name: /Still there/ });
   await expect(warning).toBeVisible({ timeout: 15_000 });

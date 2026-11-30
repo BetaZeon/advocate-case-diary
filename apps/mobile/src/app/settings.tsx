@@ -1,21 +1,21 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
-import { router } from 'expo-router';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router, type Href } from 'expo-router';
 import { useProfile, useSettings, useUpdateProfile, useUpdateSettings } from '@cms/api';
 import { DEFAULT_REMINDER_THRESHOLDS, settingsSchema, type AppSettings, type Profile } from '@cms/shared';
 import { BackupWarningCard } from '@/components/BackupWarningCard';
 import { SwitchRow, TextField } from '@/components/fields';
 import { Screen } from '@/components/Screen';
-import { Button, Card, ErrorState, InlineError, LoadingView, SectionTitle } from '@/components/ui';
+import { Button, Card, Divider, ErrorState, InlineError, ListRow, LoadingView, SectionTitle } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { useLock } from '@/lock/LockProvider';
 import { colors, font, spacing } from '@/theme';
 
 type Key = 'vakalatnama_days' | 'jawabdawa_sent_days' | 'registration_days';
 const FIELDS: { key: Key; label: string; hint: string }[] = [
-  { key: 'vakalatnama_days', label: 'Vakalatnama pending (days)', hint: 'Overdue when not received this many days after the appointment date.' },
-  { key: 'jawabdawa_sent_days', label: 'Jawabdawa (days)', hint: 'Overdue when not sent after appointment / signed copy not received after sending.' },
-  { key: 'registration_days', label: 'Registration pending (days)', hint: 'Overdue when the registered case is not received this many days after sending.' },
+  { key: 'vakalatnama_days', label: 'Vakalatnama: days before overdue', hint: 'Overdue when not received this many days after the appointment date.' },
+  { key: 'jawabdawa_sent_days', label: 'Jawabdawa: days before overdue', hint: 'Overdue when not sent after appointment / signed copy not received after sending.' },
+  { key: 'registration_days', label: 'Registration: days before overdue', hint: 'Overdue when the registered case is not received this many days after sending.' },
 ];
 
 export default function SettingsScreen() {
@@ -64,22 +64,32 @@ function ProfileForm({ initial }: { initial: Profile }) {
   );
 }
 
-/** PIN and fingerprint. */
+/** PIN, fingerprint and the recovery code. */
 function SecuritySection() {
   const lock = useLock();
   return (
     <>
-      <SectionTitle title="Security" />
-      <Card>
-        <SwitchRow
-          label="Unlock with fingerprint"
-          description={lock.biometricAvailable ? 'Your PIN still works, and is needed after 5 wrong attempts.' : 'No fingerprint is enrolled on this phone.'}
-          value={lock.biometricEnabled}
-          onChange={(on) => void lock.setBiometricEnabled(on)}
-          disabled={!lock.biometricAvailable}
+      <SectionTitle title="Security" subtitle="The app locks when it starts and after 30 minutes without use." />
+      <Card style={{ paddingVertical: 0, paddingHorizontal: 0 }}>
+        <ListRow icon="keypad-outline" label="Change PIN" description="Choose a new 4 to 6 digit PIN" onPress={() => router.push('/change-pin')} />
+        <View style={{ paddingHorizontal: spacing.lg }}>
+          <SwitchRow
+            label="Unlock with fingerprint"
+            description={lock.biometricAvailable ? 'Your PIN still works, and is needed after 5 wrong attempts.' : 'No fingerprint is enrolled on this phone.'}
+            value={lock.biometricEnabled}
+            onChange={(on) => void lock.setBiometricEnabled(on)}
+            disabled={!lock.biometricAvailable}
+          />
+        </View>
+        <Divider style={{ marginVertical: 0 }} />
+        <ListRow
+          icon="key-outline"
+          label="Recovery code"
+          description="Use it to unlock the app if you forget your PIN"
+          onPress={() => router.push('/recovery-code' as Href)}
+          last
+          testID="settings-recovery-code"
         />
-        <Button title="Change PIN" icon="keypad-outline" variant="secondary" onPress={() => router.push('/change-pin')} style={{ marginTop: spacing.sm }} />
-        <Text style={styles.note}>The app locks when it starts and after 30 minutes without use.</Text>
       </Card>
     </>
   );
@@ -113,7 +123,7 @@ function SettingsForm({ initial }: { initial: AppSettings }) {
         <BackupWarningCard />
         <ProfileSection />
         <SecuritySection />
-        <SectionTitle title="Reminder thresholds" />
+        <SectionTitle title="Reminders" subtitle="When a case counts as overdue" />
         <Card>
           {FIELDS.map((f) => (
             <TextField
@@ -131,13 +141,13 @@ function SettingsForm({ initial }: { initial: AppSettings }) {
         <Text style={styles.note}>Overdue items appear on the dashboard and the daily overdue notifications use these values.</Text>
         <InlineError message={update.error ? errorMessage(update.error) : null} />
         {saved ? <Text style={styles.saved}>Settings saved.</Text> : null}
-        <Button title="Save" icon="checkmark" onPress={save} loading={update.isPending} style={{ marginTop: spacing.md }} />
+        <Button title="Save reminder settings" icon="checkmark" fullWidth onPress={save} loading={update.isPending} style={{ marginTop: spacing.md }} />
       </ScrollView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  note: { color: colors.textMuted, fontSize: font.sm, marginVertical: spacing.md },
-  saved: { color: colors.success, fontWeight: '600', marginTop: spacing.sm },
+  note: { color: colors.textMuted, fontSize: font.caption, marginVertical: spacing.md },
+  saved: { color: colors.success, fontSize: font.body, fontWeight: '600', marginTop: spacing.sm },
 });

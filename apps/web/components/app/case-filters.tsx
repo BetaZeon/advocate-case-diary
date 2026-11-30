@@ -98,18 +98,18 @@ export function CaseFilterPanel({
         </NativeSelect>
       </div>
       <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1.5 text-sm font-medium text-slate-700">Appointment date</legend>
+        <legend className="mb-1.5 text-sm font-medium text-text-secondary">Appointment date</legend>
         <div className="flex items-center gap-1">
           <Input type="date" aria-label="Appointment date from" value={draft.app_from} onChange={(e) => set('app_from', e.target.value)} />
-          <span className="text-xs text-muted-foreground">to</span>
+          <span className="text-sm text-muted-foreground">to</span>
           <Input type="date" aria-label="Appointment date to" value={draft.app_to} onChange={(e) => set('app_to', e.target.value)} />
         </div>
       </fieldset>
       <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1.5 text-sm font-medium text-slate-700">Created date</legend>
+        <legend className="mb-1.5 text-sm font-medium text-text-secondary">Created date</legend>
         <div className="flex items-center gap-1">
           <Input type="date" aria-label="Created date from" value={draft.created_from} onChange={(e) => set('created_from', e.target.value)} />
-          <span className="text-xs text-muted-foreground">to</span>
+          <span className="text-sm text-muted-foreground">to</span>
           <Input type="date" aria-label="Created date to" value={draft.created_to} onChange={(e) => set('created_to', e.target.value)} />
         </div>
       </fieldset>
