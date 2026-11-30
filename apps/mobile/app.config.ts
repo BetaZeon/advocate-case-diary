@@ -53,6 +53,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'react-native-document-scanner-plugin',
     // Keep the web portal's _next/ assets (aapt drops dirs starting with _ by default).
     './plugins/withWebAssets',
+    './plugins/withReleaseSigning',
     // Dev builds load JS from Metro over http; release builds only *serve* http (the server side is unaffected).
     [
       'expo-build-properties',
