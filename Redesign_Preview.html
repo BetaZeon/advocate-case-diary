@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Case Diary: redesign, before and after</title>
+<style>
+  :root{--ink:#0F172A;--muted:#475569;--line:#CBD5E1;--bg:#F4F6F9;--blue:#1D4ED8;--soft:#EEF3FF;--ok:#15803D;--okbg:#ECFDF3;--warn:#B45309;--warnbg:#FFF7E6}
+  *{box-sizing:border-box}
+  body{margin:0;font:18px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+  .wrap{max-width:1200px;margin:0 auto;padding:40px 24px 80px}
+  h1{font-size:34px;margin:0 0 6px} h2{font-size:26px;margin:48px 0 12px} h3{font-size:20px;margin:0 0 10px}
+  .sub{color:var(--muted);margin:0}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px 24px;margin:14px 0}
+  ul{margin:6px 0;padding-left:24px} li{margin:6px 0}
+  .pair{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}
+  .pair.narrow{grid-template-columns:repeat(2,minmax(0,360px));justify-content:center}
+  figure{margin:0;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  figcaption{padding:10px 16px;font-weight:700;border-bottom:1px solid var(--line)}
+  .before figcaption{background:#F1F5F9;color:var(--muted)} .after figcaption{background:var(--soft);color:var(--blue)}
+  figure a{display:block;max-height:720px;overflow:auto} figure img{display:block;width:100%}
+  .tag{display:inline-block;padding:2px 10px;border-radius:99px;font-size:15px;font-weight:700}
+  .ok{background:var(--okbg);color:var(--ok)} .warn{background:var(--warnbg);color:var(--warn)}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  th,td{text-align:left;padding:12px 16px;border-bottom:1px solid var(--line);vertical-align:top} th{background:#F8FAFC}
+  @media (max-width:800px){.pair,.pair.narrow{grid-template-columns:1fr}}
+</style>
+</head>
+<body><div class="wrap">
+<h1>Case Diary: redesign for all ages</h1>
+<p class="sub">A simple, modern look that older advocates and clerks can read and use easily. 30 Nov 2026 · git branch <code>phone-server</code> · commit 351d01b</p>
+
+<div class="card">
+<h3>What changed</h3>
+<ul>
+<li><b>Bigger, darker text.</b> Body text is 17–18 pt and no text is lighter than dark slate. The web portal has a <b>Text size</b> button (Normal / Large / Extra large). The phone app follows Android's own font size setting.</li>
+<li><b>Bigger buttons.</b> Main buttons are 56 dp tall and every tap target is at least 48. Each screen has one clear blue button for the next step.</li>
+<li><b>Plain words, with labels on every icon.</b> "Queues" is now <b>Work to do</b> and "Notifications" is now <b>Reminders</b>. Buttons say what they do, for example "Mark received".</li>
+<li><b>A Home screen that says what to do.</b> First a red card for overdue cases, then one big row per stage with a one-line explanation and its count, then a large "Add new case" button.</li>
+<li><b>Status in words as well as colour.</b> Labels such as "Overdue · 12 days" come with an icon, so colour-blind users can read them too.</li>
+<li><b>Calm style.</b> White cards on soft grey, with no dark navy bars and no clutter.</li>
+</ul>
+</div>
+
+<div class="card">
+<h3>New: Forgot PIN?</h3>
+<p style="margin:0 0 8px">Before, a forgotten PIN locked the advocate out of the app for good. The lock screen now has a <b>Forgot PIN?</b> button with three ways back in:</p>
+<ol>
+<li><b>Use the phone's own screen lock</b> (its PIN, pattern or fingerprint), then set a new app PIN.</li>
+<li><b>Recovery code.</b> A 12-character code, for example <code>7KQ2-M9XD-4HTA</code>, is shown once at setup to write down. Existing users are offered one after their next unlock. It is also under Settings → Security → Recovery code.</li>
+<li><b>Last resort: Erase and start again.</b> The advocate types ERASE to confirm, then restores the cases from Google Drive or a backup file.</li>
+</ol>
+<p class="sub">Someone holding the phone who doesn't know its screen lock or the recovery code can't get in. Wrong codes count toward the same waiting time as wrong PINs.</p>
+</div>
+
+<h2>Web portal: dashboard</h2>
+<div class="pair">
+<figure class="before"><figcaption>Before</figcaption><a href="design-system/screens/before/desktop-dashboard.jpg"><img src="design-system/screens/before/desktop-dashboard.jpg" alt="Old dashboard"></a></figure>
+<figure class="after"><figcaption>After</figcaption><a href="design-system/screens/after/desktop-dashboard.jpg"><img src="design-system/screens/after/desktop-dashboard.jpg" alt="New dashboard"></a></figure>
+</div>
+
+<h2>Web portal: case list</h2>
+<div class="pair">
+<figure class="before"><figcaption>Before</figcaption><a href="design-system/screens/before/desktop-cases.jpg"><img src="design-system/screens/before/desktop-cases.jpg" alt="Old case list"></a></figure>
+<figure class="after"><figcaption>After</figcaption><a href="design-system/screens/after/desktop-cases.jpg"><img src="design-system/screens/after/desktop-cases.jpg" alt="New case list"></a></figure>
+</div>
+
+<h2>Web portal: connecting a laptop</h2>
+<div class="pair">
+<figure class="before"><figcaption>Before</figcaption><a href="design-system/screens/before/desktop-pair.jpg"><img src="design-system/screens/before/desktop-pair.jpg" alt="Old pairing page"></a></figure>
+<figure class="after"><figcaption>After</figcaption><a href="design-system/screens/after/desktop-pair.jpg"><img src="design-system/screens/after/desktop-pair.jpg" alt="New pairing page"></a></figure>
+</div>
+
+<h2>Web portal on a small screen</h2>
+<div class="pair narrow">
+<figure class="before"><figcaption>Before</figcaption><a href="design-system/screens/before/mobile-dashboard.jpg"><img src="design-system/screens/before/mobile-dashboard.jpg" alt="Old dashboard, phone width"></a></figure>
+<figure class="after"><figcaption>After</figcaption><a href="design-system/screens/after/mobile-dashboard.jpg"><img src="design-system/screens/after/mobile-dashboard.jpg" alt="New dashboard, phone width"></a></figure>
+</div>
+
+<h2>Status</h2>
+<table>
+<tr><th>Item</th><th>Status</th></tr>
+<tr><td>Web portal: all checks, 37 unit tests and 34 end-to-end tests</td><td><span class="tag ok">Passing</span></td></tr>
+<tr><td>Phone app: all checks and 123 tests, including 11 new PIN-recovery tests</td><td><span class="tag ok">Passing</span></td></tr>
+<tr><td>New APK, with the redesigned portal inside: <code>apk/case-diary-phone-server.apk</code></td><td><span class="tag ok">Built</span></td></tr>
+<tr><td>Phone app checked by eye on a real phone</td><td><span class="tag warn">Next</span> needs the phone connected</td></tr>
+<tr><td>Not reworked screen by screen yet; these pick up the new look automatically. Web: case detail page, case form, companies, reports. Phone: documents, scanner, companies, reports.</td><td><span class="tag warn">Follow-up</span></td></tr>
+</table>
+<p class="sub" style="margin-top:24px">Design rules: <code>design-system/MASTER.md</code>. Click any screenshot to open it full size.</p>
+</div></body></html>
