@@ -38,6 +38,7 @@ function signInError(e: unknown): Error {
 
 /** Interactive sign-in; asks for the drive.file permission. Saves the account in the backup status. */
 export async function connectGoogle(): Promise<{ email: string; name: string | null }> {
+  resetGoogleTokenCache();
   configure();
   try {
     await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
@@ -59,6 +60,7 @@ export async function connectGoogle(): Promise<{ email: string; name: string | n
 
 /** Signs out and revokes this app's access. Backups already on Drive stay there. */
 export async function disconnectGoogle(): Promise<void> {
+  resetGoogleTokenCache();
   try {
     configure();
     await GoogleSignin.revokeAccess().catch(() => null);
@@ -68,29 +70,60 @@ export async function disconnectGoogle(): Promise<void> {
   }
 }
 
-/** Access tokens for Drive. Restores the previous sign-in silently (also in the background task). */
-export const googleTokens: TokenProvider = {
-  async getAccessToken() {
-    configure();
-    if (!GoogleSignin.getCurrentUser()) {
-      let r;
-      try {
-        r = await GoogleSignin.signInSilently();
-      } catch (e) {
-        if (isErrorWithCode(e) && e.code === statusCodes.SIGN_IN_REQUIRED) {
-          throw new DriveError(401, 'Google sign-in expired. Connect your Google account again.');
-        }
-        throw signInError(e);
+/**
+ * Access tokens for Drive. Restores the previous sign-in silently (also in the background task).
+ * GoogleSignin.getTokens() rejects a second call while one is still running, and a backup uploads many files in
+ * parallel, so all callers share ONE in-flight request and the token is cached for TOKEN_TTL_MS (Google access tokens
+ * live ~60 min). A 401 from Drive calls invalidate(), which drops the cache and Google's cached token.
+ */
+const TOKEN_TTL_MS = 45 * 60_000;
+let cached: { token: string; at: number } | null = null;
+let inFlight: Promise<string> | null = null;
+
+async function fetchAccessToken(): Promise<string> {
+  configure();
+  if (!GoogleSignin.getCurrentUser()) {
+    let r;
+    try {
+      r = await GoogleSignin.signInSilently();
+    } catch (e) {
+      if (isErrorWithCode(e) && e.code === statusCodes.SIGN_IN_REQUIRED) {
+        throw new DriveError(401, 'Google sign-in expired. Connect your Google account again.');
       }
-      if (r.type !== 'success') throw new DriveError(401, 'Google sign-in expired. Connect your Google account again.');
+      throw signInError(e);
     }
-    const t = await GoogleSignin.getTokens();
-    return t.accessToken;
+    if (r.type !== 'success') throw new DriveError(401, 'Google sign-in expired. Connect your Google account again.');
+  }
+  const t = await GoogleSignin.getTokens();
+  return t.accessToken;
+}
+
+export const googleTokens: TokenProvider = {
+  getAccessToken() {
+    if (cached && Date.now() - cached.at < TOKEN_TTL_MS) return Promise.resolve(cached.token);
+    if (!inFlight) {
+      inFlight = fetchAccessToken()
+        .then((token) => {
+          cached = { token, at: Date.now() };
+          return token;
+        })
+        .finally(() => {
+          inFlight = null;
+        });
+    }
+    return inFlight;
   },
   async invalidate(token) {
+    if (cached?.token === token) cached = null;
     await GoogleSignin.clearCachedAccessToken(token).catch(() => null);
   },
 };
+
+/** Forget the cached token (on sign-out / account change). */
+export function resetGoogleTokenCache(): void {
+  cached = null;
+  inFlight = null;
+}
 
 function httpStatusFrom(e: unknown): number | undefined {
   const m = /\b([1-5]\d\d)\b/.exec(e instanceof Error ? e.message : String(e));
