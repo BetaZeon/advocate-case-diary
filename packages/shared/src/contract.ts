@@ -236,6 +236,19 @@ export interface DashboardData {
   recent_documents: { id: UUID; case_id: UUID; case_code: string; file_name: string; category_name: string; uploaded_at: Timestamp }[]; // last 5
   overdue: (CaseListItem & { queue: QueueKey })[]; // up to 20, most days_pending first
   company_distribution: { company_id: UUID; company_name: string; active: number; total: number }[];
+  /** Month-level KPIs (IST calendar months). Optional so older phones' responses still type-check. */
+  kpis?: DashboardKpis;
+}
+
+export interface DashboardKpis {
+  month: string; // current IST month, 'YYYY-MM'
+  new_this_month: number;
+  new_last_month: number;
+  completed_this_month: number; // cases closed or archived (incl. assigned to another advocate) this month
+  completed_last_month: number;
+  documents_this_month: number;
+  /** Last 6 IST months, oldest first, including the current one. */
+  monthly: { month: string; new_cases: number; completed: number }[];
 }
 
 export type SearchResultRow = CaseListItem & { total_count: number };

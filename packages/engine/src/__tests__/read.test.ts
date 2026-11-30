@@ -40,9 +40,24 @@ describe('views / thresholds', () => {
 });
 
 describe('get_dashboard', () => {
+  it('has month KPIs over the last 6 IST months', async () => {
+    const k = (await env.engine.get_dashboard({})).kpis!;
+    const month = todayIst(env.clock.now).slice(0, 7);
+    expect(k.month).toBe(month);
+    expect(k.monthly).toHaveLength(6);
+    expect(k.monthly[5]!.month).toBe(month);
+    expect(k.monthly.map((m) => m.month)).toEqual([...k.monthly.map((m) => m.month)].sort());
+    expect(k.new_this_month).toBe(k.monthly[5]!.new_cases);
+    expect(k.new_last_month).toBe(k.monthly[4]!.new_cases);
+    expect(k.new_this_month + k.new_last_month).toBeLessThanOrEqual(3);
+    expect(k.monthly.reduce((n, m) => n + m.new_cases, 0)).toBe(3);
+    expect(k.completed_this_month).toBe(1);
+    expect(k.documents_this_month).toBeGreaterThanOrEqual(0);
+  });
+
   it('has the SQL shape, counts and distribution', async () => {
     const d = await env.engine.get_dashboard({});
-    expect(Object.keys(d).sort()).toEqual(['company_distribution', 'counts', 'overdue', 'recent_added', 'recent_documents', 'recent_updated']);
+    expect(Object.keys(d).sort()).toEqual(['company_distribution', 'counts', 'kpis', 'overdue', 'recent_added', 'recent_documents', 'recent_updated']);
     expect(d.counts).toEqual({
       total: 3, active: 2, my_allocated: 1, vakalatnama_pending: 1, jawabdawa_pending: 0, jawabdawa_to_send: 1,
       registration_pending: 1, registration_awaiting_decision: 0, archived: 1, overdue: 2, unread_notifications: 4,

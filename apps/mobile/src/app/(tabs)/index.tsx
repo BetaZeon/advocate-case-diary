@@ -5,6 +5,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type Scr
 import { useDashboard, useProfile } from '@cms/api';
 import { QUEUE_DESCRIPTIONS, QUEUE_LABELS, formatDate, type CaseListItem, type QueueKey } from '@cms/shared';
 import { BackupWarningCard } from '@/components/BackupWarningCard';
+import { KpiCards } from '@/components/KpiCards';
 import { Screen } from '@/components/Screen';
 import { Button, Chip, ErrorState, LoadingView, Notice, SectionTitle, type IconName } from '@/components/ui';
 import { daysLabel } from '@/lib/caseStatus';
@@ -92,8 +93,8 @@ export default function HomeScreen() {
 
   const now = new Date();
   const name = profile.data?.full_name?.trim();
-  const overdueCount = d.counts.overdue;
   const overdueByQueue = d.overdue.reduce<Partial<Record<QueueKey, number>>>((m, c) => ((m[c.queue] = (m[c.queue] ?? 0) + 1), m), {});
+  const openCases = () => router.push('/cases');
   const scrollToOverdue = () => scrollRef.current?.scrollTo({ y: Math.max(0, overdueY.current - spacing.lg), animated: true });
 
   return (
@@ -111,17 +112,14 @@ export default function HomeScreen() {
           {DAYS[now.getDay()]}, {now.getDate()} {MONTHS[now.getMonth()]} {now.getFullYear()}
         </Text>
 
-        {overdueCount > 0 ? (
-          <Notice
-            tone="danger"
-            icon="alert-circle"
-            title={`${overdueCount} case${overdueCount === 1 ? ' is' : 's are'} overdue`}
-            message="Tap to see them."
-            onPress={scrollToOverdue}
-            style={{ marginTop: spacing.lg }}
-            testID="overdue-attention"
-          />
-        ) : null}
+        <KpiCards
+          counts={d.counts}
+          kpis={d.kpis}
+          onOpenCases={openCases}
+          onOpenOverdue={scrollToOverdue}
+          onOpenNew={openCases}
+          onOpenCompleted={openCases}
+        />
 
         <SectionTitle title="Work to do" />
         <View style={styles.group}>

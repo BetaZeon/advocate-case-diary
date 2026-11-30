@@ -1,12 +1,13 @@
 'use client';
 import Link from 'next/link';
-import { AlertTriangle, Archive, Briefcase, ChevronRight, FileClock, FileSignature, FolderOpen, Plus, Send, Stamp } from 'lucide-react';
+import { Archive, Briefcase, ChevronRight, FileClock, FileSignature, FolderOpen, Plus, Send, Stamp } from 'lucide-react';
 import { QUEUE_DESCRIPTIONS, QUEUE_LABELS, formatDateTime, type CaseListItem, type QueueKey } from '@cms/shared';
 import { useDashboard, useProfile } from '@cms/api';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/app/states';
+import { KpiCards } from '@/components/app/kpi-cards';
 import { CompanyChart } from '@/components/app/company-chart';
 import { LifecycleBadge } from '@/components/app/status-badges';
 import { caseHref, queueHref } from '@/lib/routes';
@@ -88,7 +89,6 @@ export default function DashboardPage() {
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   const d = q.data;
   const name = profile.data?.full_name?.trim();
-  const overdue = d?.counts.overdue ?? 0;
 
   return (
     <div className="flex flex-col gap-6">
@@ -100,23 +100,7 @@ export default function DashboardPage() {
         <p className="text-lg text-text-secondary">{today || ' '}</p>
       </header>
 
-      {overdue > 0 ? (
-        <section
-          aria-label="Overdue cases"
-          className="flex flex-col gap-4 rounded-xl border-2 border-red-300 bg-danger-soft p-5 sm:flex-row sm:items-center"
-        >
-          <AlertTriangle className="size-10 shrink-0 text-danger" aria-hidden />
-          <div className="flex-1">
-            <p className="text-xl font-bold text-red-900">
-              {overdue} {overdue === 1 ? 'case is' : 'cases are'} overdue
-            </p>
-            <p className="text-base text-red-900">They have waited longer than your reminder limits. Please look at them first.</p>
-          </div>
-          <Button asChild variant="destructive" size="lg">
-            <Link href="/overdue/">See overdue cases</Link>
-          </Button>
-        </section>
-      ) : null}
+      <KpiCards data={d} />
 
       <div className="grid gap-6 xl:grid-cols-5">
         <div className="flex flex-col gap-4 xl:col-span-3">

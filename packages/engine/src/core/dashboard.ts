@@ -1,8 +1,8 @@
 /** get_dashboard (migration 005) */
-import type { CaseListItem, DashboardData, QueueKey } from '@cms/shared';
+import type { CaseListItem, DashboardData, DashboardKpis, QueueKey } from '@cms/shared';
 import type { Ctx } from './context';
 import { AGEING_QUEUES, loadCaseList, queueRows, stripInternal } from './caselist';
-import { todayIst } from './ist';
+import { istDate, todayIst } from './ist';
 import { compareText } from './util';
 
 function byDesc<T>(key: (t: T) => string, tie: (t: T) => string) {
@@ -64,5 +64,44 @@ export function getDashboard(ctx: Ctx): DashboardData {
     )
     .sort((a, b) => b.total - a.total || compareText(a.company_name, b.company_name));
 
-  return { counts, recent_added, recent_updated, recent_documents, overdue: overdue.slice(0, 20), company_distribution };
+  return { counts, recent_added, recent_updated, recent_documents, overdue: overdue.slice(0, 20), company_distribution, kpis: dashboardKpis(ctx) };
+}
+
+function shiftMonth(month: string, delta: number): string {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  const t = y * 12 + (m - 1) + delta;
+  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
+}
+
+/** Month KPIs over IST calendar months (created / closed / archived timestamps are stored in UTC). */
+export function dashboardKpis(ctx: Ctx): DashboardKpis {
+  const month = todayIst(ctx.now()).slice(0, 7);
+  const months = Array.from({ length: 6 }, (_, i) => shiftMonth(month, i - 5));
+  const newBy = new Map<string, number>();
+  const doneBy = new Map<string, number>();
+  const bump = (m: Map<string, number>, ts: string | null) => {
+    if (!ts) return;
+    const k = istDate(ts).slice(0, 7);
+    m.set(k, (m.get(k) ?? 0) + 1);
+  };
+  const cases = ctx.db.all<{ created_at: string; closed_at: string | null; archived_at: string | null; lifecycle: string }>(
+    `SELECT created_at, closed_at, archived_at, lifecycle FROM cases`,
+  );
+  for (const c of cases) {
+    bump(newBy, c.created_at);
+    if (c.lifecycle === 'closed') bump(doneBy, c.closed_at);
+    else if (c.lifecycle === 'archived') bump(doneBy, c.archived_at);
+  }
+  const docs = ctx.db.all<{ uploaded_at: string }>(`SELECT uploaded_at FROM case_documents WHERE deleted_at IS NULL`);
+  const documents_this_month = docs.filter((d) => istDate(d.uploaded_at).slice(0, 7) === month).length;
+  const last = shiftMonth(month, -1);
+  return {
+    month,
+    new_this_month: newBy.get(month) ?? 0,
+    new_last_month: newBy.get(last) ?? 0,
+    completed_this_month: doneBy.get(month) ?? 0,
+    completed_last_month: doneBy.get(last) ?? 0,
+    documents_this_month,
+    monthly: months.map((m) => ({ month: m, new_cases: newBy.get(m) ?? 0, completed: doneBy.get(m) ?? 0 })),
+  };
 }
