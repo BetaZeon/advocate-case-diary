@@ -72,7 +72,7 @@
     "export:android": "expo export --platform android",
     "prebuild": "node scripts/bundle-web.mjs && expo prebuild --platform android --clean",
     "bundle:web": "node scripts/bundle-web.mjs",
-    "ota": "node scripts/bundle-web.mjs && EXPO_NO_DOTENV=1 npx -y eas-cli@27 update --channel production --platform android --private-key-path ../../signing/updates-keys/private-key.pem --non-interactive --message"
+    "ota": "node scripts/bundle-web.mjs && EXPO_NO_DOTENV=1 npx -y eas-cli@27 update --channel production --environment production --platform android --non-interactive --message"
   },
   "private": true,
   "expo": {

@@ -41,7 +41,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   /**
    * Over-the-air updates (EAS Update, channel "production"). The runtime version is a fingerprint of the native
    * project, so an update only reaches APKs whose native code it was built for; native changes need a new APK.
-   * Updates are code-signed: phones reject any update not signed with signing/updates-keys/private-key.pem.
+   * Updates are not code-signed (EAS charges for that); only someone logged in to the Expo account can publish, and
+   * phones fetch them over HTTPS from u.expo.dev. Keep two-factor sign-in on for the Expo account.
    */
   runtimeVersion: { policy: 'fingerprint' },
   updates: {
@@ -49,8 +50,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     requestHeaders: { 'expo-channel-name': 'production' },
     checkAutomatically: 'ON_LOAD',
     fallbackToCacheTimeout: 0,
-    codeSigningCertificate: './certs/certificate.pem',
-    codeSigningMetadata: { keyid: 'main', alg: 'rsa-v1_5-sha256' },
   },
   ios: { bundleIdentifier: 'com.advocate.casediary', supportsTablet: false },
   plugins: [
