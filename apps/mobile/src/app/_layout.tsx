@@ -13,6 +13,7 @@ import { sweepTempFiles } from '@/engine/platform';
 import { registerDailyJobsTask, requestNotificationPermission, runDailyJobsNow } from '@/jobs';
 import { queryClient } from '@/lib/queryClient';
 import { LockProvider, useLock } from '@/lock/LockProvider';
+import { DialogHost } from '@/components/Dialog';
 import { LockScreen } from '@/lock/LockScreen';
 import { SetupScreen } from '@/lock/SetupScreen';
 import { colors, font, spacing } from '@/theme';
@@ -99,6 +100,7 @@ function AppShell() {
       <Modal visible={lock.status === 'locked'} animationType="none" onRequestClose={() => {}} statusBarTranslucent>
         <LockScreen serverRunning={server.running} />
       </Modal>
+      <DialogHost />
     </>
   );
 }

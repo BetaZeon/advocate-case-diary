@@ -49,6 +49,7 @@ export function RowActions({
         <Button
           key={a}
           size="sm"
+          className="min-h-11"
           variant={i === 0 ? 'default' : 'outline'}
           onClick={() => setAction(a)}
           aria-label={`${SHORT_LABELS[a] ?? ACTION_LABELS[a]}: ${ACTION_LABELS[a]} – ${caseLabel}`}
@@ -59,7 +60,7 @@ export function RowActions({
       {rest.length > 0 ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="sm" variant="ghost" aria-label={`More actions – ${caseLabel}`}>
+            <Button size="sm" variant="ghost" className="min-h-11" aria-label={`More actions – ${caseLabel}`}>
               <MoreHorizontal /> More
             </Button>
           </DropdownMenuTrigger>

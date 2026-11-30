@@ -11,7 +11,7 @@ function EditCase({ id }: { id: string }) {
   if (q.isError || !q.data) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   return (
     <>
-      <PageHeader title={`Edit ${q.data.case_code}`} description={q.data.case_title} />
+      <PageHeader title={`Edit ${q.data.case_code}`} description={`${q.data.case_title}. Change what you need below, then click Save case.`} />
       <CaseForm key={q.data.updated_at} existing={q.data} />
     </>
   );

@@ -9,7 +9,7 @@ import { Screen } from '@/components/Screen';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { EmptyState, ErrorState, HeaderButton, LoadingView, type IconName } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
-import { colors, font, spacing } from '@/theme';
+import { colors, font, lineHeight, radius, spacing } from '@/theme';
 
 const ICONS: Partial<Record<AppNotification['type'], IconName>> = {
   case_added: 'add-circle-outline',
@@ -32,22 +32,29 @@ const Row = memo(function Row({ n, onPress }: { n: AppNotification; onPress: (n:
     <Pressable
       onPress={() => onPress(n)}
       accessibilityRole="button"
-      accessibilityLabel={`${unread ? 'Unread. ' : ''}${n.title}`}
+      accessibilityLabel={`${unread ? 'New. ' : ''}${n.title}. ${n.body ?? ''} ${formatDateTime(n.created_at)}`}
       style={({ pressed }) => [styles.row, unread && styles.unread, pressed && { opacity: 0.9 }]}
     >
-      <Ionicons name={ICONS[n.type] ?? 'notifications-outline'} size={22} color={overdue ? colors.danger : colors.primary} />
+      <View style={[styles.icon, { backgroundColor: overdue ? colors.dangerSoft : colors.primarySoft }]}>
+        <Ionicons name={ICONS[n.type] ?? 'notifications-outline'} size={24} color={overdue ? colors.danger : colors.primary} />
+      </View>
       <View style={{ flex: 1 }}>
-        <Text style={[styles.title, unread && { fontWeight: '700' }]} numberOfLines={2}>
+        {unread ? (
+          <View style={styles.newTag}>
+            <Text style={styles.newText}>New</Text>
+          </View>
+        ) : null}
+        <Text style={[styles.title, unread && { fontWeight: '700' }]} numberOfLines={3}>
           {n.title}
         </Text>
         {n.body ? (
-          <Text style={styles.body} numberOfLines={3}>
+          <Text style={styles.body} numberOfLines={4}>
             {n.body}
           </Text>
         ) : null}
         <Text style={styles.time}>{formatDateTime(n.created_at)}</Text>
       </View>
-      {unread ? <View style={styles.dot} /> : null}
+      {n.case_id ? <Ionicons name="chevron-forward" size={22} color={colors.textMuted} style={{ alignSelf: 'center' }} /> : null}
     </Pressable>
   );
 });
@@ -76,7 +83,7 @@ export default function NotificationsScreen() {
 
   useLayoutEffect(() => {
     navigation.setOptions({
-      headerRight: () => <HeaderButton icon="checkmark-done-outline" label="Mark all read" onPress={() => markAllRead()} loading={markingAll} />,
+      headerRight: () => <HeaderButton icon="checkmark-done-outline" label="Mark all as read" onPress={() => markAllRead()} loading={markingAll} />,
     });
   }, [navigation, markAllRead, markingAll]);
 
@@ -93,7 +100,7 @@ export default function NotificationsScreen() {
       <SegmentedControl
         segments={[
           { key: 'all', label: 'All' },
-          { key: 'unread', label: 'Unread' },
+          { key: 'unread', label: 'New only' },
         ]}
         value={filter}
         onChange={setFilter}
@@ -112,7 +119,7 @@ export default function NotificationsScreen() {
           refreshControl={<RefreshControl refreshing={q.isRefetching && !q.isFetchingNextPage} onRefresh={() => void q.refetch()} colors={[colors.primary]} />}
           contentContainerStyle={{ flexGrow: 1, paddingBottom: spacing.xxl }}
           ListEmptyComponent={
-            <EmptyState icon="notifications-off-outline" title={filter === 'unread' ? 'No unread reminders' : 'No reminders'} message={anyUnread ? undefined : "You're all caught up."} />
+            <EmptyState icon="notifications-off-outline" title={filter === 'unread' ? 'No new reminders' : 'No reminders yet'} message={anyUnread ? undefined : 'You have read everything. New reminders about your cases will appear here.'} />
           }
           ListFooterComponent={q.isFetchingNextPage ? <ActivityIndicator style={{ margin: spacing.lg }} color={colors.primary} /> : undefined}
         />
@@ -127,15 +134,17 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
-    minHeight: 72,
+    minHeight: 80,
     backgroundColor: colors.surface,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
     alignItems: 'flex-start',
   },
-  unread: { backgroundColor: colors.primaryLight },
-  title: { fontSize: font.body, color: colors.text },
-  body: { fontSize: font.caption, color: colors.textMuted, marginTop: 2 },
+  unread: { backgroundColor: colors.primarySoft, borderLeftWidth: 4, borderLeftColor: colors.primary },
+  icon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  newTag: { alignSelf: 'flex-start', backgroundColor: colors.primary, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: 2, marginBottom: spacing.xs },
+  newText: { color: colors.onPrimary, fontSize: font.caption, fontWeight: '700' },
+  title: { fontSize: font.bodyLarge, lineHeight: lineHeight.bodyLarge, color: colors.text, fontWeight: '600' },
+  body: { fontSize: font.body, lineHeight: lineHeight.body, color: colors.textSecondary, marginTop: 2 },
   time: { fontSize: font.caption, color: colors.textMuted, marginTop: 4 },
-  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.info, marginTop: 6 },
 });

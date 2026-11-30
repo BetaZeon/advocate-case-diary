@@ -28,33 +28,37 @@ function CompanyDetail({ id }: { id: string }) {
     ['Added', formatDateTime(c.created_at)],
   ];
   return (
-    <div className="flex flex-col gap-4">
-      <Link href="/companies/" className="inline-flex items-center gap-1 text-sm text-primary hover:underline">
-        <ArrowLeft className="size-4" /> All companies
+    <div className="flex flex-col gap-5">
+      <Link href="/companies/" className="inline-flex min-h-11 items-center gap-2 self-start text-base font-semibold text-primary hover:underline">
+        <ArrowLeft className="size-5" aria-hidden /> Back to all companies
       </Link>
       <PageHeader
         title={
-          <span className="flex items-center gap-3">
+          <span className="flex flex-wrap items-center gap-3">
             {c.name}
             <Badge variant={c.status === 'active' ? 'success' : 'muted'}>{c.status === 'active' ? 'Active' : 'Inactive'}</Badge>
           </span>
         }
-        description={count.data !== undefined ? `${count.data} case${count.data === 1 ? '' : 's'}` : undefined}
+        description={
+          count.data !== undefined
+            ? `This company has given you ${count.data} case${count.data === 1 ? '' : 's'}. Their details and cases are below.`
+            : 'The company’s details and its cases.'
+        }
         actions={<CompanyActions company={c} afterDelete="/companies/" asButtons />}
       />
       <Card>
-        <CardContent className="p-4">
+        <CardContent className="p-5">
           <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
             {items.map(([k, v]) => (
               <div key={k}>
-                <dt className="text-sm font-medium text-muted-foreground">{k}</dt>
-                <dd className="mt-0.5 whitespace-pre-wrap break-words text-sm">{v || '—'}</dd>
+                <dt className="text-sm font-semibold text-text-secondary">{k}</dt>
+                <dd className="mt-0.5 whitespace-pre-wrap break-words text-base">{v || '—'}</dd>
               </div>
             ))}
           </dl>
         </CardContent>
       </Card>
-      <h2 className="text-lg font-semibold">Cases of this company</h2>
+      <h2 className="text-xl font-bold">Cases from this company</h2>
       <Suspense fallback={<LoadingBlock rows={6} />}>
         <CaseTable queue="all" fixedFilters={fixed} emptyTitle="No cases for this company yet" />
       </Suspense>
@@ -64,7 +68,7 @@ function CompanyDetail({ id }: { id: string }) {
 
 function CompanyFromQuery() {
   const id = useSearchParams().get('id');
-  if (!id) return <EmptyState title="No company selected" />;
+  if (!id) return <EmptyState title="No company selected" description="Open a company from the Companies page." />;
   return <CompanyDetail key={id} id={id} />;
 }
 

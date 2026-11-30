@@ -1,34 +1,23 @@
 'use client';
 import { Suspense } from 'react';
-import { QUEUE_LABELS, type QueueKey } from '@cms/shared';
+import { QUEUE_DESCRIPTIONS, QUEUE_LABELS, type QueueKey } from '@cms/shared';
 import { CaseTable } from './case-table';
 import { LoadingBlock, PageHeader } from './states';
 
-const DESCRIPTIONS: Record<QueueKey, { description: string; empty: string }> = {
-  my_allocated: { description: 'All active cases allocated to you.', empty: 'No allocated cases yet.' },
-  vakalatnama_pending: {
-    description: 'Allocated cases whose signed Vakalatnama has not yet been received. Days pending are counted from the appointment date.',
-    empty: 'All Vakalatnamas have been received.',
-  },
-  jawabdawa_pending: {
-    description: 'Jawabdawa sent to the company, awaiting the signed copy. Days pending are counted from the date sent.',
-    empty: 'No Jawabdawa is awaiting the company’s signature.',
-  },
-  jawabdawa_to_send: {
-    description: 'Jawabdawa still to be prepared or dispatched to the company. Days pending are counted from the appointment date.',
-    empty: 'Nothing to send – every Jawabdawa has been dispatched.',
-  },
-  registration_pending: {
-    description: 'Cases sent to the company for registration, and registered cases awaiting your decision.',
-    empty: 'No cases are pending registration.',
-  },
-  archived: { description: 'Archived, closed and reassigned cases. They can be restored.', empty: 'No archived or closed cases.' },
+/** Extra line under the shared description: how "days pending" is counted, and the empty-list message. */
+const DESCRIPTIONS: Record<QueueKey, { note?: string; empty: string }> = {
+  my_allocated: { empty: 'No allocated cases yet.' },
+  vakalatnama_pending: { note: 'Days pending are counted from the appointment date.', empty: 'All Vakalatnamas have been received.' },
+  jawabdawa_pending: { note: 'Days pending are counted from the date it was sent.', empty: 'No Jawabdawa is waiting for the company’s signature.' },
+  jawabdawa_to_send: { note: 'Days pending are counted from the appointment date.', empty: 'Nothing to send. Every Jawabdawa has been sent.' },
+  registration_pending: { empty: 'No cases are waiting for registration.' },
+  archived: { note: 'You can restore any of them.', empty: 'No archived or closed cases.' },
 };
 
 export function QueueView({ queue }: { queue: QueueKey }) {
   return (
     <>
-      <PageHeader title={QUEUE_LABELS[queue]} description={DESCRIPTIONS[queue].description} />
+      <PageHeader title={QUEUE_LABELS[queue]} description={`${QUEUE_DESCRIPTIONS[queue]}.${DESCRIPTIONS[queue].note ? ` ${DESCRIPTIONS[queue].note}` : ''}`} />
       <Suspense fallback={<LoadingBlock rows={8} />}>
         <CaseTable key={queue} queue={queue} emptyTitle={DESCRIPTIONS[queue].empty} showLifecycleFilter={queue === 'archived'} />
       </Suspense>

@@ -47,22 +47,22 @@ export function CompanyActions({ company, afterDelete, asButtons }: { company: C
   return (
     <>
       {asButtons ? (
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={() => setEdit(true)}>
-            <Pencil /> Edit
+        <div className="flex flex-wrap gap-3">
+          <Button variant="outline" onClick={() => setEdit(true)}>
+            <Pencil /> Edit details
           </Button>
-          <Button variant="outline" size="sm" onClick={() => setConfirmStatus(true)}>
+          <Button variant="outline" onClick={() => setConfirmStatus(true)}>
             <Power /> {statusLabel}
           </Button>
-          <Button variant="outline" size="sm" className="text-red-700" onClick={() => setConfirmDelete(true)}>
+          <Button variant="outline" className="border-red-300 text-danger hover:bg-danger-soft" onClick={() => setConfirmDelete(true)}>
             <Trash2 /> Delete
           </Button>
         </div>
       ) : (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="size-8" aria-label={`Actions for ${company.name}`}>
-              <MoreHorizontal />
+            <Button variant="outline" aria-label={`Actions for ${company.name}`}>
+              Actions <MoreHorizontal aria-hidden />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
@@ -86,8 +86,8 @@ export function CompanyActions({ company, afterDelete, asButtons }: { company: C
         title={`${statusLabel} ${company.name}?`}
         description={
           nextStatus === 'inactive'
-            ? 'Inactive companies cannot be selected for new cases. Existing cases are not affected.'
-            : 'The company will be available again when creating cases.'
+            ? 'You will not be able to choose this company for new cases. Its existing cases stay as they are. You can switch it back on at any time.'
+            : 'You will be able to choose this company again when adding new cases.'
         }
         confirmLabel={statusLabel}
         busy={setStatus.isPending}
@@ -97,8 +97,8 @@ export function CompanyActions({ company, afterDelete, asButtons }: { company: C
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title={`Delete ${company.name}?`}
-        description="This permanently removes the company. Companies that have cases cannot be deleted – mark them Inactive instead."
-        confirmLabel="Delete"
+        description="This removes the company for good and cannot be undone. A company that has cases cannot be deleted; deactivate it instead."
+        confirmLabel="Delete company"
         destructive
         busy={del.isPending}
         onConfirm={doDelete}

@@ -38,13 +38,13 @@ function ThresholdsForm() {
   );
   return (
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-      <div className="grid gap-4 sm:grid-cols-3">
-        {num('vakalatnama_days', 'Vakalatnama (days)', 'From appointment date until Vakalatnama is received')}
-        {num('jawabdawa_sent_days', 'Jawabdawa (days)', 'To send, and to receive the signed copy back')}
-        {num('registration_days', 'Registration (days)', 'From sending for registration')}
+      <div className="grid gap-5 sm:grid-cols-3">
+        {num('vakalatnama_days', 'Vakalatnama (days)', 'Days after the appointment date to wait for the signed Vakalatnama.')}
+        {num('jawabdawa_sent_days', 'Jawabdawa (days)', 'Days allowed to send the Jawabdawa, and again to get the signed copy back.')}
+        {num('registration_days', 'Registration (days)', 'Days after sending a case for registration.')}
       </div>
       <div>
-        <Button type="submit" disabled={update.isPending}>
+        <Button type="submit" size="lg" disabled={update.isPending}>
           {update.isPending ? 'Saving…' : 'Save thresholds'}
         </Button>
       </div>
@@ -91,19 +91,19 @@ function ProfileForm() {
   });
   return (
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-5 sm:grid-cols-3">
         <Field id="profile-name" label="Advocate name" error={errors.full_name?.message}>
           {(p) => <Input {...p} autoComplete="name" maxLength={120} {...form.register('full_name')} />}
         </Field>
         <Field id="profile-email" label="Email" error={errors.email?.message}>
           {(p) => <Input {...p} type="email" autoComplete="email" maxLength={254} {...form.register('email')} />}
         </Field>
-        <Field id="profile-phone" label="Mobile number" hint="10-digit Indian numbers get +91." error={errors.phone?.message}>
+        <Field id="profile-phone" label="Mobile number" hint="A 10-digit number is saved with +91 in front." error={errors.phone?.message}>
           {(p) => <Input {...p} type="tel" inputMode="tel" autoComplete="tel" placeholder="98765 43210" {...form.register('phone')} />}
         </Field>
       </div>
       <div>
-        <Button type="submit" disabled={update.isPending}>
+        <Button type="submit" size="lg" disabled={update.isPending}>
           {update.isPending ? 'Saving…' : 'Save profile'}
         </Button>
       </div>
@@ -122,18 +122,18 @@ function ConnectionInfo() {
     ['Connected since', device ? formatDateTime(device.paired_at) : '—'],
   ];
   return (
-    <div className="flex flex-col gap-3 text-sm">
+    <div className="flex flex-col gap-4 text-base">
       <dl className="grid gap-3 sm:grid-cols-3">
         {rows.map(([k, v]) => (
           <div key={k}>
-            <dt className="text-sm font-medium text-muted-foreground">{k}</dt>
-            <dd className="mt-0.5 break-words" data-testid={k === 'Phone address' ? 'phone-address' : undefined}>
+            <dt className="text-sm font-semibold text-text-secondary">{k}</dt>
+            <dd className="mt-0.5 break-words text-lg" data-testid={k === 'Phone address' ? 'phone-address' : undefined}>
               {v}
             </dd>
           </div>
         ))}
       </dl>
-      <p className="text-muted-foreground">
+      <p className="text-text-secondary">
         All case data and documents are stored on your phone. This browser keeps only a temporary key for this tab; it is
         disconnected after {PHONE_SERVER_DEFAULTS.tokenIdleMinutes} minutes without activity, or when you click Disconnect. To
         remove this computer for good, use the phone’s Web portal screen.
@@ -144,21 +144,12 @@ function ConnectionInfo() {
 
 export default function SettingsPage() {
   return (
-    <div className="flex flex-col gap-5">
-      <PageHeader title="Settings" />
+    <div className="flex flex-col gap-6">
+      <PageHeader title="Settings" description="Your details, when cases count as overdue, and how this computer is connected to your phone." />
       <Card>
         <CardHeader>
-          <CardTitle>Reminder thresholds</CardTitle>
-          <CardDescription>Cases pending longer than these limits are marked overdue and trigger reminders.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ThresholdsForm />
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Profile</CardTitle>
-          <CardDescription>Your name and contact details, used on reports.</CardDescription>
+          <CardTitle>Your details</CardTitle>
+          <CardDescription>Your name and contact details. They are printed on your reports.</CardDescription>
         </CardHeader>
         <CardContent>
           <ProfileForm />
@@ -166,7 +157,19 @@ export default function SettingsPage() {
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle>About this connection</CardTitle>
+          <CardTitle>Reminders</CardTitle>
+          <CardDescription>
+            How many days a case may wait at each step before it is marked overdue and you get a reminder.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ThresholdsForm />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Connection to your phone</CardTitle>
+          <CardDescription>Where this website comes from and which computer you are using.</CardDescription>
         </CardHeader>
         <CardContent>
           <ConnectionInfo />

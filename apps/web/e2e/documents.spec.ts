@@ -69,7 +69,7 @@ test('upload (with progress) → preview → download → delete to trash → re
   await expect(trashed).toHaveCount(0);
   await expect(docRow).toBeVisible();
 
-  await page.getByRole('tab', { name: 'Activity' }).click();
+  await page.getByRole('tab', { name: 'History' }).click();
   await expect(page.getByText(/restored/i).first()).toBeVisible();
 });
 

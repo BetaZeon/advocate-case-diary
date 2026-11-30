@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { memo, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   useCategories,
   useCmsClient,
@@ -13,8 +13,9 @@ import {
 } from '@cms/api';
 import { TRASH_RETENTION_DAYS, fileExtension, formatBytes, formatDateTime } from '@cms/shared';
 import { BottomSheet } from '@/components/BottomSheet';
+import { showDialog } from '@/components/Dialog';
 import { SelectField, TextField } from '@/components/fields';
-import { Button, Card, Chip, ErrorState, IconButton, InlineError, LoadingView, type IconName } from '@/components/ui';
+import { Button, Card, Chip, EmptyState, ErrorState, InlineError, ListGroup, ListRow, LoadingView, type IconName } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { documentFile, shareFile } from '@/lib/files';
 import { colors, font, radius, spacing } from '@/theme';
@@ -29,22 +30,56 @@ export function docIcon(mime: string): IconName {
   return 'document-attach';
 }
 
-const DocRow = memo(function DocRow({ doc, onPress, onMenu }: { doc: CaseDocumentWithCategory; onPress: (d: CaseDocumentWithCategory) => void; onMenu: (d: CaseDocumentWithCategory) => void }) {
+const DocRow = memo(function DocRow({
+  doc,
+  trash,
+  busy,
+  onOpen,
+  onOptions,
+}: {
+  doc: CaseDocumentWithCategory;
+  trash: boolean;
+  busy: boolean;
+  onOpen: (d: CaseDocumentWithCategory) => void;
+  onOptions: (d: CaseDocumentWithCategory) => void;
+}) {
+  const when = trash ? `Deleted ${formatDateTime(doc.deleted_at)}` : `Added ${formatDateTime(doc.uploaded_at)}`;
   return (
-    <Pressable onPress={() => onPress(doc)} onLongPress={() => onMenu(doc)} style={({ pressed }) => [styles.docRow, pressed && { backgroundColor: colors.neutralBg }]} accessibilityRole="button">
-      <View style={styles.docIcon}>
-        <Ionicons name={docIcon(doc.mime_type)} size={22} color={colors.primary} />
+    <View style={styles.docRow}>
+      <Pressable
+        onPress={() => (trash ? onOptions(doc) : onOpen(doc))}
+        onLongPress={() => onOptions(doc)}
+        style={({ pressed }) => [styles.docMain, pressed && { backgroundColor: colors.neutralBg }]}
+        accessibilityRole="button"
+        accessibilityLabel={`${doc.file_name}. ${doc.category?.name ?? 'Uncategorised'}. ${when}`}
+      >
+        <View style={styles.docIcon}>
+          <Ionicons name={docIcon(doc.mime_type)} size={26} color={colors.primary} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.docName} numberOfLines={2}>
+            {doc.file_name}
+          </Text>
+          <Text style={styles.docMeta}>
+            {doc.category?.name ?? 'Uncategorised'} · {when}
+          </Text>
+          <Text style={styles.docMeta}>
+            {fileExtension(doc.file_name).toUpperCase()} · {formatBytes(doc.size_bytes)}
+          </Text>
+        </View>
+        {busy ? <ActivityIndicator color={colors.primary} /> : null}
+      </Pressable>
+      <View style={styles.docButtons}>
+        {trash ? (
+          <Button title="Restore" icon="arrow-undo-outline" variant="secondary" compact onPress={() => onOptions(doc)} style={{ flex: 1 }} accessibilityLabel={`Restore ${doc.file_name}`} />
+        ) : (
+          <>
+            <Button title="Open" icon="open-outline" variant="secondary" compact onPress={() => onOpen(doc)} style={{ flex: 1 }} accessibilityLabel={`Open ${doc.file_name}`} />
+            <Button title="Options" icon="ellipsis-horizontal" variant="secondary" compact onPress={() => onOptions(doc)} style={{ flex: 1 }} accessibilityLabel={`Options for ${doc.file_name}`} />
+          </>
+        )}
       </View>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.docName} numberOfLines={1}>
-          {doc.file_name}
-        </Text>
-        <Text style={styles.docMeta} numberOfLines={1}>
-          {fileExtension(doc.file_name).toUpperCase()} · {formatBytes(doc.size_bytes)} · {formatDateTime(doc.uploaded_at)}
-        </Text>
-      </View>
-      <IconButton icon="ellipsis-vertical" label={`Options for ${doc.file_name}`} onPress={() => onMenu(doc)} />
-    </Pressable>
+    </View>
   );
 });
 
@@ -60,6 +95,8 @@ export function CaseDocuments({ caseId, caseLabel, readOnly }: { caseId: string;
   const [rename, setRename] = useState<{ doc: CaseDocumentWithCategory; name: string } | null>(null);
   const [recat, setRecat] = useState<CaseDocumentWithCategory | null>(null);
   const [busyDoc, setBusyDoc] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [options, setOptions] = useState<CaseDocumentWithCategory | null>(null);
 
   const grouped = useMemo(() => {
     const map = new Map<string, { name: string; docs: CaseDocumentWithCategory[] }>();
@@ -76,24 +113,23 @@ export function CaseDocuments({ caseId, caseLabel, readOnly }: { caseId: string;
     try {
       const res = await fn();
       if (!res) return;
-      if (res.rejected.length) Alert.alert('Some files were skipped', res.rejected.join('\n'));
+      if (res.rejected.length) showDialog('Some files were not added', res.rejected.join('\n'), [{ text: 'OK' }]);
       if (res.files.length) setPicked(res.files);
     } catch (e) {
-      Alert.alert('Could not add file', errorMessage(e));
+      showDialog('Could not add the file', errorMessage(e), [{ text: 'OK' }]);
     }
   };
 
-  const choosePhoto = () =>
-    Alert.alert('Add photo', undefined, [
-      { text: 'Take photo', onPress: () => void handlePick(takePhoto) },
-      { text: 'From gallery', onPress: () => void handlePick(pickFromGallery) },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+  /** Close the "Add document" sheet first so the picker / scanner opens over the case screen. */
+  const addVia = (fn: () => void) => {
+    setAdding(false);
+    setTimeout(fn, 250);
+  };
 
   const openDoc = (d: CaseDocumentWithCategory) =>
     router.push({
       pathname: '/document/[id]',
-      params: { id: d.id, caseId, fileName: d.file_name, mimeType: d.mime_type, size: String(d.size_bytes), category: d.category?.name ?? '' },
+      params: { id: d.id, caseId, fileName: d.file_name, mimeType: d.mime_type, size: String(d.size_bytes), category: d.category?.name ?? '', readOnly: readOnly ? '1' : '' },
     });
 
   const share = async (d: CaseDocumentWithCategory) => {
@@ -102,7 +138,7 @@ export function CaseDocuments({ caseId, caseLabel, readOnly }: { caseId: string;
       const f = await documentFile(client, { id: d.id, fileName: d.file_name });
       await shareFile(f, d.mime_type, d.file_name);
     } catch (e) {
-      Alert.alert('Could not share', errorMessage(e));
+      showDialog('Could not share the document', errorMessage(e), [{ text: 'OK' }]);
     } finally {
       setBusyDoc(null);
     }
@@ -110,37 +146,38 @@ export function CaseDocuments({ caseId, caseLabel, readOnly }: { caseId: string;
 
   const menu = (d: CaseDocumentWithCategory) => {
     if (trash) {
-      Alert.alert(d.file_name, `In trash since ${formatDateTime(d.deleted_at)}. Deleted files are purged after ${TRASH_RETENTION_DAYS} days.`, [
+      showDialog('Restore this document?', `It goes back to the case documents. Deleted documents are removed for good after ${TRASH_RETENTION_DAYS} days.`, [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Restore', onPress: () => restore.mutate({ documentId: d.id, caseId }, { onError: (e) => Alert.alert('Restore failed', errorMessage(e)) }) },
+        {
+          text: 'Restore document',
+          onPress: () => restore.mutate({ documentId: d.id, caseId }, { onError: (e) => showDialog('Could not restore the document', errorMessage(e), [{ text: 'OK' }]) }),
+        },
       ]);
       return;
     }
-    Alert.alert(d.file_name, d.category?.name ?? undefined, [
-      { text: 'Share / download', onPress: () => void share(d) },
-      ...(readOnly
-        ? []
-        : [
-            {
-              text: 'Rename',
-              onPress: () => {
-                const i = d.file_name.lastIndexOf('.');
-                setRename({ doc: d, name: i > 0 ? d.file_name.slice(0, i) : d.file_name });
-              },
-            },
-            { text: 'Change category', onPress: () => setRecat(d) },
-            {
-              text: 'Move to trash',
-              style: 'destructive' as const,
-              onPress: () =>
-                Alert.alert('Move to trash?', `${d.file_name} can be restored for ${TRASH_RETENTION_DAYS} days.`, [
-                  { text: 'Cancel', style: 'cancel' },
-                  { text: 'Move to trash', style: 'destructive', onPress: () => del.mutate({ documentId: d.id, caseId }, { onError: (e) => Alert.alert('Delete failed', errorMessage(e)) }) },
-                ]),
-            },
-          ]),
+    setOptions(d);
+  };
+
+  const startRename = (d: CaseDocumentWithCategory) => {
+    const i = d.file_name.lastIndexOf('.');
+    setRename({ doc: d, name: i > 0 ? d.file_name.slice(0, i) : d.file_name });
+  };
+
+  const confirmDelete = (d: CaseDocumentWithCategory) =>
+    showDialog('Delete this document?', `It goes to Trash and can be brought back for ${TRASH_RETENTION_DAYS} days.`, [
       { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete document',
+        style: 'destructive',
+        onPress: () => del.mutate({ documentId: d.id, caseId }, { onError: (e) => showDialog('Could not delete the document', errorMessage(e), [{ text: 'OK' }]) }),
+      },
     ]);
+
+  /** Run an option after the Options sheet has closed. */
+  const fromOptions = (fn: (d: CaseDocumentWithCategory) => void) => {
+    const d = options;
+    setOptions(null);
+    if (d) setTimeout(() => fn(d), 250);
   };
 
   const saveRename = () => {
@@ -154,41 +191,74 @@ export function CaseDocuments({ caseId, caseLabel, readOnly }: { caseId: string;
   return (
     <View>
       {!readOnly && !trash ? (
-        <View style={styles.actions}>
-          <Button title="Scan" icon="scan-outline" onPress={() => router.push({ pathname: '/case/[id]/scan', params: { id: caseId, label: caseLabel } })} style={{ flex: 1 }} />
-          <Button title="File" icon="attach-outline" variant="secondary" onPress={() => void handlePick(pickDocuments)} style={{ flex: 1 }} />
-          <Button title="Photo" icon="camera-outline" variant="secondary" onPress={choosePhoto} style={{ flex: 1 }} />
-        </View>
+        <Button title="Add document" icon="add-circle-outline" onPress={() => setAdding(true)} fullWidth style={{ marginBottom: spacing.lg }} />
       ) : null}
 
+      {trash ? <Text style={styles.trashTitle}>Trash</Text> : null}
 
       {docs.isPending ? (
         <LoadingView />
       ) : docs.isError ? (
         <ErrorState message={errorMessage(docs.error)} onRetry={() => void docs.refetch()} />
       ) : grouped.length === 0 ? (
-        <Text style={styles.empty}>{trash ? 'Trash is empty.' : 'No documents yet. Scan, attach a file or take a photo.'}</Text>
+        <EmptyState
+          icon={trash ? 'trash-outline' : 'document-text-outline'}
+          title={trash ? 'Trash is empty' : 'No documents yet'}
+          message={trash ? 'Deleted documents appear here.' : 'Press “Add document” to scan pages or choose a file.'}
+        />
       ) : (
         grouped.map((g) => (
-          <Card key={g.name} style={styles.group}>
+          <View key={g.name} style={styles.group}>
             <View style={styles.groupHeader}>
               <Text style={styles.groupTitle}>{g.name}</Text>
-              <Chip label={String(g.docs.length)} />
+              <Chip label={g.docs.length === 1 ? '1 document' : `${g.docs.length} documents`} icon={null} />
             </View>
-            {g.docs.map((d) => (
-              <View key={d.id}>
-                <DocRow doc={d} onPress={trash ? menu : openDoc} onMenu={menu} />
-                {busyDoc === d.id ? <ActivityIndicator style={styles.busy} color={colors.primary} /> : null}
-              </View>
-            ))}
-          </Card>
+            <Card style={styles.groupCard}>
+              {g.docs.map((d, i) => (
+                <View key={d.id} style={i > 0 ? styles.rowBorder : undefined}>
+                  <DocRow doc={d} trash={trash} busy={busyDoc === d.id} onOpen={openDoc} onOptions={menu} />
+                </View>
+              ))}
+            </Card>
+          </View>
         ))
       )}
 
-      <Pressable onPress={() => setTrash((t) => !t)} style={styles.trashLink} accessibilityRole="button">
-        <Ionicons name={trash ? 'arrow-back' : 'trash-outline'} size={16} color={colors.textMuted} />
-        <Text style={styles.trashText}>{trash ? 'Back to documents' : 'Show trash'}</Text>
-      </Pressable>
+      <Button
+        title={trash ? 'Back to documents' : 'Show deleted documents'}
+        icon={trash ? 'arrow-back' : 'trash-outline'}
+        variant="ghost"
+        onPress={() => setTrash((t) => !t)}
+        fullWidth
+      />
+
+      <BottomSheet visible={adding} onClose={() => setAdding(false)} title="Add document" subtitle="How do you want to add it?" scroll>
+        <ListGroup>
+          <ListRow
+            icon="scan-outline"
+            label="Scan pages"
+            description="Use the camera to scan paper pages into one PDF."
+            onPress={() => addVia(() => router.push({ pathname: '/case/[id]/scan', params: { id: caseId, label: caseLabel } }))}
+          />
+          <ListRow icon="document-attach-outline" label="Choose a file" description="Pick a PDF, Word file or photo saved on this phone." onPress={() => addVia(() => void handlePick(pickDocuments))} />
+          <ListRow icon="camera-outline" label="Take a photo" description="Take one photo with the camera." onPress={() => addVia(() => void handlePick(takePhoto))} />
+          <ListRow icon="images-outline" label="Choose from photos" description="Pick photos from the phone's gallery." onPress={() => addVia(() => void handlePick(pickFromGallery))} last />
+        </ListGroup>
+      </BottomSheet>
+
+      <BottomSheet visible={!!options} onClose={() => setOptions(null)} title="Document options" subtitle={options?.file_name} scroll>
+        <ListGroup>
+          <ListRow icon="open-outline" label="Open" description="Read the document." onPress={() => fromOptions(openDoc)} />
+          <ListRow icon="share-social-outline" label="Share or download" description="Send it on WhatsApp or email, or save a copy." onPress={() => fromOptions((d) => void share(d))} last={!!readOnly} />
+          {!readOnly ? (
+            <>
+              <ListRow icon="create-outline" label="Rename" description="Change the document's name." onPress={() => fromOptions(startRename)} />
+              <ListRow icon="folder-open-outline" label="Change category" description="Move it to another category." onPress={() => fromOptions(setRecat)} />
+              <ListRow icon="trash-outline" tone="danger" label="Delete" description={`Moves it to Trash for ${TRASH_RETENTION_DAYS} days.`} onPress={() => fromOptions(confirmDelete)} last />
+            </>
+          ) : null}
+        </ListGroup>
+      </BottomSheet>
 
       <UploadSheet files={picked} caseId={caseId} onClose={() => setPicked(null)} />
 
@@ -197,15 +267,15 @@ export function CaseDocuments({ caseId, caseLabel, readOnly }: { caseId: string;
         onClose={() => setRename(null)}
         title="Rename document"
         footer={
-          <>
-            <Button title="Cancel" variant="secondary" onPress={() => setRename(null)} style={{ flex: 1 }} />
-            <Button title="Save" onPress={saveRename} loading={update.isPending} style={{ flex: 1.4 }} />
-          </>
+          <View style={{ flex: 1, gap: spacing.md }}>
+            <Button title="Save new name" icon="checkmark" onPress={saveRename} loading={update.isPending} fullWidth />
+            <Button title="Cancel" variant="secondary" onPress={() => setRename(null)} fullWidth />
+          </View>
         }
       >
         {rename ? (
           <TextField
-            label="File name"
+            label="Document name"
             value={rename.name}
             onChangeText={(t) => setRename({ ...rename, name: t })}
             right={<Text style={{ color: colors.textMuted }}>.{fileExtension(rename.doc.file_name)}</Text>}
@@ -215,7 +285,7 @@ export function CaseDocuments({ caseId, caseLabel, readOnly }: { caseId: string;
         <InlineError message={update.error ? errorMessage(update.error) : null} />
       </BottomSheet>
 
-      <BottomSheet visible={!!recat} onClose={() => setRecat(null)} title="Change category" subtitle={recat?.file_name}>
+      <BottomSheet visible={!!recat} onClose={() => setRecat(null)} title="Choose a new category" subtitle={recat?.file_name}>
         {recat ? (
           <SelectField
             label="Category"
@@ -223,7 +293,7 @@ export function CaseDocuments({ caseId, caseLabel, readOnly }: { caseId: string;
             options={(categories.data ?? []).map((c) => ({ value: c.id, label: c.name }))}
             onChange={(v) => {
               if (v && v !== recat.category_id)
-                update.mutate({ documentId: recat.id, caseId, categoryId: v }, { onSuccess: () => setRecat(null), onError: (e) => Alert.alert('Update failed', errorMessage(e)) });
+                update.mutate({ documentId: recat.id, caseId, categoryId: v }, { onSuccess: () => setRecat(null), onError: (e) => showDialog('Could not change the category', errorMessage(e), [{ text: 'OK' }]) });
             }}
           />
         ) : null}
@@ -233,16 +303,16 @@ export function CaseDocuments({ caseId, caseLabel, readOnly }: { caseId: string;
 }
 
 const styles = StyleSheet.create({
-  actions: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
-  group: { padding: 0, marginBottom: spacing.md, overflow: 'hidden' },
-  groupHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: spacing.md },
-  groupTitle: { fontSize: font.sm, fontWeight: '700', color: colors.textMuted, paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.xs },
-  docRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingLeft: spacing.lg, paddingRight: spacing.xs, minHeight: 60, paddingVertical: spacing.sm },
-  docIcon: { width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
-  docName: { fontSize: font.md, fontWeight: '600', color: colors.text },
-  docMeta: { fontSize: font.xs, color: colors.textMuted, marginTop: 2 },
-  empty: { color: colors.textMuted, textAlign: 'center', padding: spacing.xl },
-  trashLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44 },
-  trashText: { color: colors.textMuted, fontWeight: '600' },
-  busy: { position: 'absolute', right: 56, top: 20 },
+  group: { marginBottom: spacing.lg },
+  groupHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.sm },
+  groupTitle: { flex: 1, fontSize: font.bodyLarge, fontWeight: '700', color: colors.text },
+  groupCard: { padding: 0, overflow: 'hidden' },
+  rowBorder: { borderTopWidth: 1, borderTopColor: colors.border },
+  docRow: { paddingBottom: spacing.md },
+  docMain: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, minHeight: 72 },
+  docIcon: { width: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  docName: { fontSize: font.bodyLarge, lineHeight: 26, fontWeight: '600', color: colors.text },
+  docMeta: { fontSize: font.caption, lineHeight: 21, color: colors.textMuted, marginTop: 2 },
+  docButtons: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg },
+  trashTitle: { fontSize: font.title, fontWeight: '700', color: colors.text, marginBottom: spacing.md },
 });

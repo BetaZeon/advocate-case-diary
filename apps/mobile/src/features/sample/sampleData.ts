@@ -1,5 +1,5 @@
-import { Alert } from 'react-native';
 import { seedDemo } from '@cms/engine';
+import { showDialog } from '@/components/Dialog';
 import { getEngine } from '@/engine';
 
 /** True when the DB has no cases at all (the only time sample data may be loaded). */
@@ -10,9 +10,9 @@ export async function hasNoCases(): Promise<boolean> {
 
 /** Confirm, then fill the empty DB with demo companies, cases and documents. */
 export function confirmLoadSampleData(onDone?: () => void) {
-  Alert.alert(
+  showDialog(
     'Load sample data?',
-    'Adds 6 demo companies and 40 demo cases with a few small documents, so you can try every screen. Only possible while there are no cases. You can delete the demo companies/cases later or restore a backup.',
+    'This adds 6 practice companies and 40 practice cases so you can try every screen; it only works while the diary has no cases.',
     [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -21,14 +21,14 @@ export function confirmLoadSampleData(onDone?: () => void) {
           void (async () => {
             try {
               if (!(await hasNoCases())) {
-                Alert.alert('Not loaded', 'Sample data can only be loaded while there are no cases.');
+                showDialog('Sample data was not loaded', 'Sample data can only be added while the diary has no cases.', [{ text: 'OK' }]);
                 return;
               }
               await seedDemo(getEngine());
               onDone?.();
-              Alert.alert('Sample data loaded', 'Explore the dashboard, queues and cases.');
+              showDialog('Sample data added', 'You can now look around the Home screen, work lists and cases.', [{ text: 'OK' }], { icon: 'checkmark-circle-outline' });
             } catch (e) {
-              Alert.alert('Could not load sample data', e instanceof Error ? e.message : String(e));
+              showDialog('Could not add sample data', e instanceof Error ? e.message : String(e), [{ text: 'OK' }]);
             }
           })();
         },

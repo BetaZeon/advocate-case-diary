@@ -36,7 +36,7 @@ export async function submitCaseForm(page: Page, c: NewCase) {
   await page.getByLabel('Vehicle reg. no.').fill('UP32 AB 1234');
   if (c.claimNumber) await page.getByLabel('Claim number', { exact: true }).fill(c.claimNumber);
   if (c.needsRegistration) await page.getByLabel(/Needs registration/).check();
-  await page.getByRole('button', { name: 'Create case' }).click();
+  await page.getByRole('button', { name: 'Add case', exact: true }).click();
 }
 
 export function caseIdFromUrl(page: Page): string {
@@ -96,6 +96,6 @@ export async function submitActionDialog(page: Page, opts: ActionOpts = {}) {
   if (opts.reason) await dialog.getByLabel('Reason', { exact: true }).selectOption({ label: opts.reason });
   if (opts.assignReason) await dialog.getByLabel('Reason for reassignment').fill(opts.assignReason);
   if (opts.courier) await dialog.getByLabel('Courier name').fill(opts.courier);
-  await dialog.getByRole('button', { name: /^(Save|Confirm)$/ }).click();
+  await dialog.getByTestId('action-submit').click();
   await expect(dialog).toBeHidden();
 }

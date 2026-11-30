@@ -163,19 +163,20 @@ export function CaseForm({ existing }: { existing?: CaseDetail }) {
   );
 
   return (
-    <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
+    <form onSubmit={onSubmit} noValidate className="flex flex-col gap-6">
       {formError ? (
-        <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+        <div role="alert" className="flex items-start gap-3 rounded-xl border-2 border-red-300 bg-danger-soft px-4 py-3 text-base font-semibold text-red-900">
+          <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden />
           {formError}
         </div>
       ) : null}
       <Card>
         <CardHeader>
-          <CardTitle>Basic details</CardTitle>
-          <CardDescription>Appointment by the insurance company and court details.</CardDescription>
+          <CardTitle>Company and appointment</CardTitle>
+          <CardDescription>Which insurance company appointed you, and when.</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Field id="case-company_id" label="Company" error={errors.company_id?.message} required>
+        <CardContent className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <Field id="case-company_id" label="Company" error={errors.company_id?.message} required hint="The insurance company that sent you this case.">
             {(p) => (
               <NativeSelect {...p} {...form.register('company_id')} disabled={companies.isLoading}>
                 <option value="">{companies.isLoading ? 'Loading companies…' : 'Select company…'}</option>
@@ -188,17 +189,18 @@ export function CaseForm({ existing }: { existing?: CaseDetail }) {
               </NativeSelect>
             )}
           </Field>
-          {text('appointment_date', 'Appointment date', { required: true, type: 'date' })}
-          {text('appointment_ref_no', 'Appointment ref. no.')}
-          {text('case_title', 'Case title', { required: true, placeholder: 'e.g. Ram Kumar vs. ABC & Others' })}
-          {text('case_number', 'Case number', { placeholder: 'e.g. MACT 123/2026' })}
-          {text('case_type', 'Case type', { placeholder: 'e.g. MACT' })}
-          {text('court_name', 'Court name')}
-          {text('district', 'District')}
-          {text('state', 'State')}
+          {text('appointment_date', 'Appointment date', { required: true, type: 'date', hint: 'Days pending are counted from this date.' })}
+          {text('appointment_ref_no', 'Appointment ref. no.', { hint: 'As written on the appointment letter.' })}
           {companies.data && companies.data.length === 0 ? (
-            <p className="text-sm text-amber-800 sm:col-span-2 lg:col-span-3">
-              No active companies. <Link href="/companies/" className="underline">Add a company</Link> first.
+            <p className="flex items-start gap-2 rounded-lg bg-warning-soft p-3 text-base text-amber-900 sm:col-span-2 lg:col-span-3">
+              <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden />
+              <span>
+                There are no active companies yet.{' '}
+                <Link href="/companies/" className="font-semibold underline">
+                  Add a company
+                </Link>{' '}
+                first.
+              </span>
             </p>
           ) : null}
         </CardContent>
@@ -206,17 +208,42 @@ export function CaseForm({ existing }: { existing?: CaseDetail }) {
 
       <Card>
         <CardHeader>
-          <CardTitle>Insurance &amp; claim</CardTitle>
+          <CardTitle>Case details</CardTitle>
+          <CardDescription>The case as it appears in court.</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <CardContent className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {text('case_title', 'Case title', { required: true, placeholder: 'e.g. Ram Kumar vs. ABC & Others' })}
+          {text('case_number', 'Case number', { placeholder: 'e.g. MACT 123/2026' })}
+          {text('case_type', 'Case type', { placeholder: 'e.g. MACT' })}
+          {text('court_name', 'Court name')}
+          {text('district', 'District')}
+          {text('state', 'State')}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Parties</CardTitle>
+          <CardDescription>Who is claiming, and against whom.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {text('claimant_name', 'Claimant name', { required: true })}
           {text('opposite_party_name', 'Opposite party')}
-          {text('insurance_company', 'Insurance company (as in policy)')}
+          {text('insurance_company', 'Insurance company (as in policy)', { hint: 'Only if different from the company above.' })}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Claim and vehicle</CardTitle>
+          <CardDescription>Policy, claim and accident details.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {text('policy_number', 'Policy number')}
           {text('claim_number', 'Claim number')}
           {text('accident_date', 'Accident date', { type: 'date' })}
           {text('vehicle_reg_no', 'Vehicle reg. no.', { placeholder: 'e.g. UP32AB1234' })}
-          <Field id="case-claim_amount" label="Claim amount (₹)" error={errors.claim_amount?.message}>
+          <Field id="case-claim_amount" label="Claim amount (₹)" error={errors.claim_amount?.message} hint="Numbers only, without commas.">
             {(p) => <Input {...p} type="number" inputMode="decimal" min={0} step="1" {...form.register('claim_amount')} />}
           </Field>
         </CardContent>
@@ -224,40 +251,51 @@ export function CaseForm({ existing }: { existing?: CaseDetail }) {
 
       <Card>
         <CardHeader>
-          <CardTitle>Additional information</CardTitle>
+          <CardTitle>Notes</CardTitle>
+          <CardDescription>Anything else you want to remember about this case.</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-4 md:grid-cols-2">
+        <CardContent className="grid gap-5 md:grid-cols-2">
           <Field id="case-description" label="Description" error={errors.description?.message}>
             {(p) => <Textarea {...p} rows={4} {...form.register('description')} />}
           </Field>
           <Field id="case-remarks" label="Remarks" error={errors.remarks?.message}>
             {(p) => <Textarea {...p} rows={4} {...form.register('remarks')} />}
           </Field>
-          {!isEdit ? (
-            <label className="flex items-start gap-2 rounded-md border bg-slate-50 p-3 text-sm md:col-span-2">
+        </CardContent>
+      </Card>
+
+      {!isEdit ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Registration</CardTitle>
+            <CardDescription>Some companies must register a case before you start work on it.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <label className="flex min-h-14 cursor-pointer items-start gap-3 rounded-lg border bg-white p-4 text-base hover:bg-primary-soft">
               <input
                 type="checkbox"
-                className="mt-0.5 size-4 accent-primary"
+                className="mt-1 size-6 shrink-0 accent-primary"
                 checked={needsRegistration}
                 onChange={(e) => setNeedsRegistration(e.target.checked)}
               />
               <span>
-                <span className="font-medium">Needs registration?</span>
-                <span className="block text-muted-foreground">
-                  Tick if this case must first be sent to the company for registration. It will start in Registration Pending instead of My Allocated Cases.
+                <span className="font-semibold">Needs registration?</span>
+                <span className="block text-text-secondary">
+                  Tick this if the case must first be sent to the company for registration. It will start in Registration Pending
+                  instead of My Allocated Cases.
                 </span>
               </span>
             </label>
-          ) : null}
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      ) : null}
 
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={() => router.back()}>
+      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+        <Button type="button" variant="outline" size="lg" onClick={() => router.back()}>
           Cancel
         </Button>
-        <Button type="submit" disabled={busy}>
-          <Save /> {busy ? 'Saving…' : isEdit ? 'Save changes' : 'Create case'}
+        <Button type="submit" size="lg" disabled={busy}>
+          <Save /> {busy ? 'Saving…' : isEdit ? 'Save case' : 'Add case'}
         </Button>
       </div>
 
@@ -290,7 +328,7 @@ export function CaseForm({ existing }: { existing?: CaseDetail }) {
                 if (pending) doCreate(pending, true);
               }}
             >
-              {create.isPending ? 'Creating…' : 'Create anyway'}
+              {create.isPending ? 'Adding…' : 'Add case anyway'}
             </Button>
           </DialogFooter>
         </DialogContent>

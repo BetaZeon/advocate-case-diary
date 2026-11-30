@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet, Text } from 'react-native';
+import { showDialog } from '@/components/Dialog';
 import { Screen } from '@/components/Screen';
 import { Button, Card, InlineError } from '@/components/ui';
 import { useLock } from '@/lock/LockProvider';
@@ -25,7 +26,7 @@ export default function ChangePinScreen() {
     try {
       const r = await lock.changePin(current, next);
       if (r.ok) {
-        Alert.alert('PIN changed', 'Use the new PIN from now on.');
+        showDialog('Your PIN has been changed', 'Use the new PIN to open the app from now on.', [{ text: 'Done' }], { icon: 'checkmark-circle-outline' });
         router.back();
         return;
       }

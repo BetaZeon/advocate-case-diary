@@ -10,8 +10,8 @@ export default function ArchivedScreen() {
   const params = useMemo(() => ({ search: q || undefined }), [q]);
   return (
     <Screen>
-      <SearchBar value={search} onChange={setSearch} placeholder="Search archived / closed cases" />
-      <CaseList queue="archived" params={params} withActions emptyTitle="Nothing archived" emptyMessage="Archived and closed cases appear here." />
+      <SearchBar value={search} onChange={setSearch} label="Search archived and closed cases" placeholder="Name, case no., claim no., vehicle…" />
+      <CaseList queue="archived" params={params} withActions emptyTitle="Nothing archived" emptyMessage="When you archive or close a case, it appears here. You can open it again at any time." />
     </Screen>
   );
 }

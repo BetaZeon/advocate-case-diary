@@ -19,6 +19,13 @@ import { EmptyState, ErrorState, LoadingBlock } from './states';
 import { Pagination } from './pagination';
 import { caseHref } from '@/lib/routes';
 
+/** Low-value columns are dropped on narrower screens (their data moves into another cell or stays on the case page). */
+const COL_CLASS: Record<string, string> = {
+  company_name: 'hidden xl:table-cell',
+  appointment_date: 'hidden 2xl:table-cell',
+  last_updated_at: 'hidden 2xl:table-cell',
+};
+
 const AGEING_QUEUES = new Set<QueueName>(['vakalatnama_pending', 'jawabdawa_to_send', 'jawabdawa_pending', 'registration_pending']);
 const SORTABLE = new Set<string>([
   'case_code',
@@ -81,29 +88,34 @@ export function CaseTable({
   const columns = useMemo<ColumnDef<CaseListItem>[]>(() => {
     const cols: ColumnDef<CaseListItem>[] = [
       {
+        // Case ID + Case No. merged into one cell (keeps the table within 1280 px without sideways scrolling)
         id: 'case_code',
-        header: 'Case ID',
+        header: 'Case',
         cell: ({ row }) => (
-          <Link href={caseHref(row.original.id)} className="whitespace-nowrap font-mono text-sm font-semibold text-primary hover:underline">
-            {row.original.case_code}
-          </Link>
+          <div className="flex flex-col">
+            <Link href={caseHref(row.original.id)} className="whitespace-nowrap font-mono text-base font-semibold text-primary hover:underline">
+              {row.original.case_code}
+            </Link>
+            {row.original.case_number ? <span className="whitespace-nowrap text-sm text-muted-foreground">No. {row.original.case_number}</span> : null}
+          </div>
         ),
       },
-      { id: 'case_number', header: 'Case No.', cell: ({ row }) => <span className="whitespace-nowrap text-sm">{row.original.case_number ?? '—'}</span> },
       {
         id: 'case_title',
         header: 'Title',
         cell: ({ row }) => (
-          <div className="min-w-48 max-w-72">
-            <Link href={caseHref(row.original.id)} className="line-clamp-2 font-medium text-foreground hover:underline">
+          <div className="min-w-44 max-w-80">
+            <Link href={caseHref(row.original.id)} className="line-clamp-2 text-base font-semibold text-foreground hover:underline">
               {row.original.case_title}
             </Link>
             <span className="block truncate text-sm text-muted-foreground">Claimant: {row.original.claimant_name}</span>
+            {/* the Company column is hidden below xl, so show it here instead */}
+            <span className="block truncate text-sm text-muted-foreground xl:hidden">{row.original.company_name}</span>
           </div>
         ),
       },
       { id: 'company_name', header: 'Company', cell: ({ row }) => <span className="line-clamp-2 min-w-32 max-w-44 text-sm">{row.original.company_name}</span> },
-      { id: 'appointment_date', header: 'Appointment', cell: ({ row }) => <span className="whitespace-nowrap">{formatDate(row.original.appointment_date)}</span> },
+      { id: 'appointment_date', header: 'Appointment', cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{formatDate(row.original.appointment_date)}</span> },
     ];
     if (queue === 'jawabdawa_pending') {
       cols.push({
@@ -137,13 +149,35 @@ export function CaseTable({
       cols.push({ id: 'lifecycle', header: 'Status', cell: ({ row }) => <LifecycleBadge value={row.original.lifecycle} /> });
     }
     cols.push(
-      { id: 'vakalatnama_status', header: 'Vakalatnama', cell: ({ row }) => <VakalatnamaBadge value={row.original.vakalatnama_status} /> },
-      { id: 'jawabdawa_stage', header: 'Jawabdawa', cell: ({ row }) => <JawabdawaBadge value={row.original.jawabdawa_stage} /> },
-      { id: 'registration_status', header: 'Registration', cell: ({ row }) => <RegistrationBadge value={row.original.registration_status} /> },
+      {
+        // Vakalatnama / Jawabdawa / Registration merged into one stacked "Progress" cell
+        id: 'progress',
+        header: 'Progress',
+        cell: ({ row }) => (
+          <dl className="grid grid-cols-[auto_auto] items-center justify-start gap-x-2 gap-y-1 text-sm">
+            <dt className="text-muted-foreground">Vakalatnama</dt>
+            <dd>
+              <VakalatnamaBadge value={row.original.vakalatnama_status} />
+            </dd>
+            <dt className="text-muted-foreground">Jawabdawa</dt>
+            <dd>
+              <JawabdawaBadge value={row.original.jawabdawa_stage} />
+            </dd>
+            {row.original.registration_status !== 'not_sent' ? (
+              <>
+                <dt className="text-muted-foreground">Registration</dt>
+                <dd>
+                  <RegistrationBadge value={row.original.registration_status} />
+                </dd>
+              </>
+            ) : null}
+          </dl>
+        ),
+      },
       {
         id: 'last_updated_at',
         header: 'Last Updated',
-        cell: ({ row }) => <span className="whitespace-nowrap text-sm text-muted-foreground">{formatDateTime(row.original.last_updated_at)}</span>,
+        cell: ({ row }) => <span className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">{formatDateTime(row.original.last_updated_at)}</span>,
       },
     );
     cols.push({
@@ -187,19 +221,19 @@ export function CaseTable({
 
   return (
     <Card className="overflow-hidden">
-      <div className="flex flex-col gap-2 border-b p-3 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center">
         <form onSubmit={submitSearch} className="relative flex-1" role="search">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input
             type="search"
             value={searchDraft}
             onChange={(e) => setSearchDraft(e.target.value)}
             placeholder="Filter by case ID, number, title, claimant, company, claim no., vehicle…"
             aria-label="Search in this list"
-            className="pl-8"
+            className="pl-11"
           />
         </form>
-        <Button variant="outline" size="sm" onClick={() => setShowFilters((s) => !s)} aria-expanded={showFilters}>
+        <Button variant="outline" onClick={() => setShowFilters((s) => !s)} aria-expanded={showFilters}>
           <Filter /> Filters{nFilters ? ` (${nFilters})` : ''}
         </Button>
       </div>
@@ -227,13 +261,13 @@ export function CaseTable({
                       <TableHead
                         key={h.id}
                         aria-sort={active ? (ascending ? 'ascending' : 'descending') : undefined}
-                        className={cn(h.column.id === 'actions' && 'sticky right-0 bg-slate-50')}
+                        className={cn('px-3', COL_CLASS[h.column.id], h.column.id === 'actions' && 'sticky right-0 bg-slate-50')}
                       >
                         {sortable ? (
                           <button
                             type="button"
                             onClick={() => toggleSort(h.column.id)}
-                            className="inline-flex items-center gap-1 uppercase hover:text-foreground"
+                            className="inline-flex min-h-11 items-center gap-1 hover:text-foreground"
                           >
                             {flexRender(h.column.columnDef.header, h.getContext())}
                             {active ? ascending ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" /> : <ArrowUpDown className="size-3 opacity-40" />}
@@ -259,6 +293,8 @@ export function CaseTable({
                     <TableCell
                       key={cell.id}
                       className={cn(
+                        'px-3',
+                        COL_CLASS[cell.column.id],
                         cell.column.id === 'actions' &&
                           'sticky right-0 bg-white shadow-[-8px_0_8px_-8px_rgba(15,23,42,0.15)]',
                         cell.column.id === 'actions' && row.original.is_overdue && 'bg-red-50',

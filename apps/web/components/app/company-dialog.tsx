@@ -67,8 +67,8 @@ export function CompanyDialog({ open, onOpenChange, company }: { open: boolean; 
   });
   const { errors } = form.formState;
   const busy = create.isPending || update.isPending;
-  const text = (name: Exclude<keyof In, 'status'>, label: string, opts: { required?: boolean; type?: string } = {}) => (
-    <Field id={`company-${name}`} label={label} error={errors[name]?.message} required={opts.required}>
+  const text = (name: Exclude<keyof In, 'status'>, label: string, opts: { required?: boolean; type?: string; hint?: string } = {}) => (
+    <Field id={`company-${name}`} label={label} error={errors[name]?.message} required={opts.required} hint={opts.hint}>
       {(p) => <Input {...p} type={opts.type ?? 'text'} {...form.register(name)} />}
     </Field>
   );
@@ -76,17 +76,17 @@ export function CompanyDialog({ open, onOpenChange, company }: { open: boolean; 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
-        <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+        <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
           <DialogHeader>
             <DialogTitle>{company ? 'Edit company' : 'Add company'}</DialogTitle>
-            <DialogDescription>Insurance company that assigns cases to you.</DialogDescription>
+            <DialogDescription>An insurance company that gives you cases. Only the company name must be filled in.</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="sm:col-span-2">{text('name', 'Company name', { required: true })}</div>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <div className="sm:col-span-2">{text('name', 'Company name', { required: true, hint: 'As you want it to appear on reports.' })}</div>
             {text('contact_person', 'Contact person')}
             {text('contact_number', 'Contact number', { type: 'tel' })}
             {text('email', 'Email', { type: 'email' })}
-            <Field id="company-status" label="Status">
+            <Field id="company-status" label="Status" hint="Inactive companies cannot be chosen for new cases.">
               {(p) => (
                 <NativeSelect {...p} {...form.register('status')}>
                   <option value="active">Active</option>
@@ -105,11 +105,11 @@ export function CompanyDialog({ open, onOpenChange, company }: { open: boolean; 
             </Field>
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="outline" size="lg" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy}>
-              {busy ? 'Saving…' : company ? 'Save changes' : 'Add company'}
+            <Button type="submit" size="lg" disabled={busy}>
+              {busy ? 'Saving…' : company ? 'Save company' : 'Add company'}
             </Button>
           </DialogFooter>
         </form>

@@ -1,12 +1,12 @@
-import { Ionicons } from '@expo/vector-icons';
 import { File } from 'expo-file-system';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DocumentScanner, { ResponseType, ScanDocumentResponseStatus } from 'react-native-document-scanner-plugin';
 import { MAX_UPLOAD_BYTES, formatBytes } from '@cms/shared';
+import { showDialog } from '@/components/Dialog';
 import { Screen } from '@/components/Screen';
 import { Button, Card, EmptyState, InlineError } from '@/components/ui';
 import { UploadSheet } from '@/features/documents/UploadSheet';
@@ -113,46 +113,63 @@ export default function ScanScreen() {
     }
   };
 
+  const step = pdf ? 3 : pages.length === 0 ? 1 : 2;
+
   return (
     <Screen>
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: 120 }}>
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: 200 }}>
+        <Text style={styles.stepOf}>Step {step} of 3</Text>
         {pages.length === 0 ? (
-          <EmptyState
-            icon="scan-outline"
-            title={scanning ? 'Scanner open…' : 'No pages yet'}
-            message="Pages are auto-cropped. You can rotate, re-crop and add more pages in the scanner."
-            action={<Button title="Scan pages" icon="scan-outline" onPress={() => void scan()} loading={scanning} />}
-          />
+          <>
+            <Text style={styles.stepTitle} accessibilityRole="header">
+              1. Scan pages
+            </Text>
+            <Text style={styles.hint}>Hold the phone above each page. The scanner finds the edges and straightens the page for you.</Text>
+            <EmptyState
+              icon="scan-outline"
+              title={scanning ? 'The scanner is open' : 'No pages scanned yet'}
+              message="You can scan many pages one after another. They are joined into one PDF."
+              action={<Button title="Scan pages" icon="scan-outline" onPress={() => void scan()} loading={scanning} fullWidth />}
+            />
+          </>
         ) : (
           <>
-            <Text style={styles.hint}>
-              {pages.length} page{pages.length > 1 ? 's' : ''} · use the arrows to reorder. They will be combined into one A4 PDF.
+            <Text style={styles.stepTitle} accessibilityRole="header">
+              2. Check pages
             </Text>
-            <View style={styles.grid}>
+            <Text style={styles.hint}>
+              {pages.length} page{pages.length > 1 ? 's' : ''} scanned. Check each page, change the order if needed, then press “Next: save”.
+            </Text>
+            <View style={styles.list}>
               {pages.map((uri, i) => (
                 <Card key={uri} style={styles.page}>
-                  <Image source={{ uri }} style={styles.thumb} contentFit="contain" accessibilityLabel={`Page ${i + 1}`} />
-                  <Text style={styles.pageNo}>Page {i + 1}</Text>
-                  <View style={styles.pageActions}>
-                    <Pressable onPress={() => move(i, -1)} disabled={i === 0} hitSlop={6} accessibilityLabel={`Move page ${i + 1} up`} style={[styles.pageBtn, i === 0 && styles.dim]}>
-                      <Ionicons name="arrow-back" size={18} color={colors.primary} />
-                    </Pressable>
-                    <Pressable onPress={() => move(i, 1)} disabled={i === pages.length - 1} hitSlop={6} accessibilityLabel={`Move page ${i + 1} down`} style={[styles.pageBtn, i === pages.length - 1 && styles.dim]}>
-                      <Ionicons name="arrow-forward" size={18} color={colors.primary} />
-                    </Pressable>
-                    <Pressable
+                  <Image source={{ uri }} style={styles.thumb} contentFit="contain" accessibilityLabel={`Page ${i + 1} of ${pages.length}`} />
+                  <View style={styles.pageSide}>
+                    <Text style={styles.pageNo}>Page {i + 1}</Text>
+                    <Button title="Move up" icon="arrow-up" variant="secondary" compact disabled={i === 0} onPress={() => move(i, -1)} accessibilityLabel={`Move page ${i + 1} up`} />
+                    <Button
+                      title="Move down"
+                      icon="arrow-down"
+                      variant="secondary"
+                      compact
+                      disabled={i === pages.length - 1}
+                      onPress={() => move(i, 1)}
+                      accessibilityLabel={`Move page ${i + 1} down`}
+                    />
+                    <Button
+                      title="Remove"
+                      icon="trash-outline"
+                      variant="secondary"
+                      destructive
+                      compact
+                      accessibilityLabel={`Remove page ${i + 1}`}
                       onPress={() =>
-                        Alert.alert(`Remove page ${i + 1}?`, undefined, [
+                        showDialog(`Remove page ${i + 1}?`, 'The page is taken out of this scan.', [
                           { text: 'Cancel', style: 'cancel' },
-                          { text: 'Remove', style: 'destructive', onPress: () => removePage(i) },
+                          { text: 'Remove page', style: 'destructive', onPress: () => removePage(i) },
                         ])
                       }
-                      hitSlop={6}
-                      accessibilityLabel={`Remove page ${i + 1}`}
-                      style={styles.pageBtn}
-                    >
-                      <Ionicons name="trash-outline" size={18} color={colors.danger} />
-                    </Pressable>
+                    />
                   </View>
                 </Card>
               ))}
@@ -163,13 +180,14 @@ export default function ScanScreen() {
       </ScrollView>
       {pages.length > 0 ? (
         <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
-          <Button title="Add pages" icon="add" variant="secondary" onPress={() => void scan()} loading={scanning} style={{ flex: 1 }} />
-          <Button title="Create PDF" icon="document-text-outline" onPress={() => void buildPdf()} loading={building} style={{ flex: 1.4 }} />
+          <Button title="Next: save" icon="arrow-forward" onPress={() => void buildPdf()} loading={building} fullWidth />
+          <Button title="Scan more pages" icon="add" variant="secondary" onPress={() => void scan()} loading={scanning} fullWidth />
         </View>
       ) : null}
       <UploadSheet
         files={pdf}
         caseId={caseId}
+        title="3. Choose category and save"
         defaultCategoryCode="other_documents"
         onClose={() => setPdf(null)}
         onSaved={() => {
@@ -183,24 +201,23 @@ export default function ScanScreen() {
 }
 
 const styles = StyleSheet.create({
-  hint: { color: colors.textMuted, fontSize: font.sm, marginBottom: spacing.md },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  page: { width: '48.5%', padding: spacing.sm, alignItems: 'center' },
-  thumb: { width: '100%', aspectRatio: 0.72, borderRadius: radius.sm, backgroundColor: colors.neutralBg },
-  pageNo: { fontSize: font.xs, color: colors.textMuted, marginTop: 4 },
-  pageActions: { flexDirection: 'row', gap: spacing.sm, marginTop: 4 },
-  pageBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.neutralBg },
-  dim: { opacity: 0.35 },
+  stepOf: { fontSize: font.caption, fontWeight: '600', color: colors.textMuted, marginBottom: spacing.xs },
+  stepTitle: { fontSize: font.headline, lineHeight: 32, fontWeight: '700', color: colors.text, marginBottom: spacing.sm },
+  hint: { color: colors.textSecondary, fontSize: font.body, lineHeight: 24, marginBottom: spacing.lg },
+  list: { gap: spacing.md },
+  page: { flexDirection: 'row', gap: spacing.md, padding: spacing.md, alignItems: 'flex-start' },
+  thumb: { width: '50%', aspectRatio: 0.72, borderRadius: radius.sm, backgroundColor: colors.neutralBg, borderWidth: 1, borderColor: colors.border },
+  pageSide: { flex: 1, gap: spacing.sm },
+  pageNo: { fontSize: font.bodyLarge, fontWeight: '700', color: colors.text, marginBottom: spacing.xs },
   bottom: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    flexDirection: 'row',
     gap: spacing.sm,
     padding: spacing.lg,
     backgroundColor: colors.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: 1,
     borderTopColor: colors.border,
   },
 });

@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useCaseAction } from '@cms/api';
 import { ACTION_LABELS, CONFIRM_ACTIONS, type CaseAction } from '@cms/shared';
 import { BottomSheet } from '@/components/BottomSheet';
+import { showDialog } from '@/components/Dialog';
 import { DateField, SelectField, TextField } from '@/components/fields';
 import { Button, InlineError } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
@@ -16,11 +17,50 @@ export interface ActionTarget {
 }
 
 const CONFIRM_TEXT: Partial<Record<CaseAction, string>> = {
-  transfer_to_allocated: 'The case moves to My Allocated Cases and its Vakalatnama / Jawabdawa tracking starts counting.',
-  assign_to_other_advocate: 'The case is archived as "Assigned to another advocate". You can restore it later.',
-  archive_case: 'The case is removed from all active queues. You can restore it later.',
-  close_case: 'The case is marked closed and removed from active queues. You can restore it later.',
-  restore_case: 'The case returns to its previous status.',
+  transfer_to_allocated: 'The case moves to My Allocated Cases and the Vakalatnama and Jawabdawa days start counting.',
+  assign_to_other_advocate: 'The case is put away as "Assigned to another advocate". You can bring it back later.',
+  archive_case: 'The case is removed from all work lists. You can bring it back later.',
+  close_case: 'The case is marked closed and removed from all work lists. You can bring it back later.',
+  restore_case: 'The case goes back to where it was before.',
+};
+
+/** Plain-language sheet titles (a short instruction, not a code word). */
+const SHEET_TITLES: Record<CaseAction, string> = {
+  mark_vakalatnama_received: 'Mark Vakalatnama as received',
+  mark_jawabdawa_prepared: 'Mark Jawabdawa as prepared',
+  mark_jawabdawa_sent: 'Mark Jawabdawa as sent to company',
+  mark_jawabdawa_received: 'Mark Jawabdawa as received',
+  send_for_registration: 'Send case for registration',
+  mark_registration_received: 'Mark registered case as received',
+  transfer_to_allocated: 'Move to My Allocated Cases',
+  assign_to_other_advocate: 'Assign to another advocate',
+  archive_case: 'Archive this case',
+  close_case: 'Close this case',
+  restore_case: 'Restore this case',
+};
+
+/** The submit button names the action. */
+const SUBMIT_LABELS: Record<CaseAction, string> = {
+  mark_vakalatnama_received: 'Mark as received',
+  mark_jawabdawa_prepared: 'Mark as prepared',
+  mark_jawabdawa_sent: 'Mark as sent',
+  mark_jawabdawa_received: 'Mark as received',
+  send_for_registration: 'Send for registration',
+  mark_registration_received: 'Mark as received',
+  transfer_to_allocated: 'Move case',
+  assign_to_other_advocate: 'Assign case',
+  archive_case: 'Archive case',
+  close_case: 'Close case',
+  restore_case: 'Restore case',
+};
+
+/** Confirmation questions for actions in CONFIRM_ACTIONS. */
+const CONFIRM_TITLES: Partial<Record<CaseAction, string>> = {
+  transfer_to_allocated: 'Move this case to My Allocated Cases?',
+  assign_to_other_advocate: 'Assign this case to another advocate?',
+  archive_case: 'Archive this case?',
+  close_case: 'Close this case?',
+  restore_case: 'Restore this case?',
 };
 
 interface SheetProps {
@@ -43,6 +83,7 @@ function ActionForm({ target, action, onClose, onDone }: { target: ActionTarget;
   const visible = true;
 
   const f = actionFields(action);
+  const destructive = action === 'close_case' || action === 'archive_case';
   const set = (patch: Partial<ActionFormValues>) => setValues((v) => ({ ...v, ...patch }));
 
   const submit = () => {
@@ -65,9 +106,9 @@ function ActionForm({ target, action, onClose, onDone }: { target: ActionTarget;
         },
       });
     if (CONFIRM_ACTIONS.has(action)) {
-      Alert.alert(`${ACTION_LABELS[action]}?`, `${CONFIRM_TEXT[action] ?? ''}\n\n${target.case_code} · ${target.case_title}`, [
+      showDialog(CONFIRM_TITLES[action] ?? `${ACTION_LABELS[action]}?`, `${target.case_code}: ${CONFIRM_TEXT[action] ?? ''}`, [
         { text: 'Cancel', style: 'cancel' },
-        { text: ACTION_LABELS[action], style: action === 'close_case' || action === 'archive_case' ? 'destructive' : 'default', onPress: run },
+        { text: SUBMIT_LABELS[action], style: destructive ? 'destructive' : 'default', onPress: run },
       ]);
     } else {
       run();
@@ -78,22 +119,14 @@ function ActionForm({ target, action, onClose, onDone }: { target: ActionTarget;
     <BottomSheet
       visible={visible}
       onClose={onClose}
-      title={ACTION_LABELS[action]}
+      title={SHEET_TITLES[action]}
       subtitle={`${target.case_code} · ${target.case_title}`}
       scroll
       footer={
-        <>
-          <Button title="Cancel" variant="secondary" onPress={onClose} style={{ flex: 1 }} />
-          <Button
-            title={ACTION_LABELS[action]}
-            icon="checkmark"
-            onPress={submit}
-            loading={mutation.isPending}
-           
-            variant={action === 'close_case' || action === 'archive_case' ? 'danger' : 'primary'}
-            style={{ flex: 1.4 }}
-          />
-        </>
+        <View style={{ flex: 1, gap: spacing.md }}>
+          <Button title={SUBMIT_LABELS[action]} icon="checkmark" onPress={submit} loading={mutation.isPending} variant={destructive ? 'danger' : 'primary'} fullWidth />
+          <Button title="Cancel" variant="secondary" onPress={onClose} fullWidth />
+        </View>
       }
     >
       <View>
@@ -118,14 +151,10 @@ function ActionForm({ target, action, onClose, onDone }: { target: ActionTarget;
           />
         ) : null}
         {f.courier ? (
-          <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-            <View style={{ flex: 1 }}>
-              <TextField label="Courier name" value={values.courierName ?? ''} onChangeText={(t) => set({ courierName: t })} placeholder="e.g. DTDC" maxLength={100} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <TextField label="Courier / ref no." value={values.courierRef ?? ''} onChangeText={(t) => set({ courierRef: t })} autoCapitalize="characters" maxLength={100} />
-            </View>
-          </View>
+          <>
+            <TextField label="Courier company" value={values.courierName ?? ''} onChangeText={(t) => set({ courierName: t })} placeholder="e.g. DTDC" maxLength={100} />
+            <TextField label="Courier receipt number" value={values.courierRef ?? ''} onChangeText={(t) => set({ courierRef: t })} autoCapitalize="characters" maxLength={100} />
+          </>
         ) : null}
         <TextField
           label={f.remarksLabel}
@@ -137,7 +166,7 @@ function ActionForm({ target, action, onClose, onDone }: { target: ActionTarget;
           maxLength={1000}
           placeholder={f.remarksRequired ? 'e.g. Company reassigned the matter to its panel advocate' : 'Optional'}
         />
-        {CONFIRM_ACTIONS.has(action) ? <Text style={{ color: colors.textMuted, fontSize: font.caption, marginBottom: spacing.sm }}>{CONFIRM_TEXT[action]}</Text> : null}
+        {CONFIRM_ACTIONS.has(action) ? <Text style={{ color: colors.textSecondary, fontSize: font.body, lineHeight: 24, marginBottom: spacing.sm }}>{CONFIRM_TEXT[action]}</Text> : null}
         <InlineError message={mutation.error ? errorMessage(mutation.error) : null} />
       </View>
     </BottomSheet>

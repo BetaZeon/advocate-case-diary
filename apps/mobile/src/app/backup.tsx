@@ -1,6 +1,6 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { formatDateTime } from '@cms/shared';
 import { createBackupFile, restoreFromBackupFile, saveBackupToFolder, shareBackupFile, type BackupFileResult, type RestoreResult } from '@/backup/fileBackup';
 import { listDriveSnapshots, restoreFromDrive, runDriveBackup, type DriveSnapshotInfo } from '@/backup/driveBackup';
@@ -9,9 +9,11 @@ import { connectGoogle, disconnectGoogle, SignInCancelled } from '@/backup/googl
 import type { BackupProgress } from '@/backup/progress';
 import { registerBackgroundBackup, unregisterBackgroundBackup } from '@/backup/scheduler';
 import { updateStatus, useBackupStatus } from '@/backup/status';
+import { confirmDialog, showDialog } from '@/components/Dialog';
+import { SwitchRow } from '@/components/fields';
 import { Screen } from '@/components/Screen';
-import { Button, Card, Divider, InfoRow, InlineError, SectionTitle } from '@/components/ui';
-import { colors, font, radius, spacing, toneColors } from '@/theme';
+import { Button, Card, Divider, InfoRow, InlineError, Notice, SectionTitle } from '@/components/ui';
+import { colors, font, lineHeight, radius, spacing } from '@/theme';
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -21,17 +23,13 @@ function ago(iso: string | undefined): string {
   if (!iso) return 'Never';
   const ms = Date.now() - Date.parse(iso);
   const min = Math.round(ms / 60000);
-  const rel = min < 1 ? 'just now' : min < 60 ? `${min} min ago` : min < 48 * 60 ? `${Math.round(min / 60)} h ago` : `${Math.round(min / 1440)} days ago`;
+  const rel =
+    min < 1 ? 'just now' : min < 60 ? `${min} minutes ago` : min < 48 * 60 ? `${Math.round(min / 60)} hours ago` : `${Math.round(min / 1440)} days ago`;
   return `${formatDateTime(iso)} (${rel})`;
 }
 
-function confirm(title: string, message: string, action: string): Promise<boolean> {
-  return new Promise((resolve) =>
-    Alert.alert(title, message, [
-      { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
-      { text: action, style: 'destructive', onPress: () => resolve(true) },
-    ], { cancelable: true, onDismiss: () => resolve(false) }),
-  );
+function confirm(title: string, message: string, action: string, destructive = true): Promise<boolean> {
+  return confirmDialog({ title, message, confirmText: action, destructive });
 }
 
 function restoredMessage(r: RestoreResult): string {
@@ -51,7 +49,7 @@ function ProgressCard({ p }: { p: BackupProgress }) {
         <View style={[styles.barFill, { width: `${Math.min(100, Math.max(2, frac * 100))}%` }]} />
       </View>
       <Text style={styles.muted}>
-        {p.filesTotal > 0 ? `${p.filesDone} / ${p.filesTotal} files` : ''}
+        {p.filesTotal > 0 ? `${p.filesDone} of ${p.filesTotal} files` : ''}
         {p.bytesTotal > 0 ? ` · ${formatBytes(p.bytesDone)} of ${formatBytes(p.bytesTotal)}` : ''}
       </Text>
       <Text style={[styles.muted, { marginTop: spacing.xs }]}>Keep the app open until this finishes.</Text>
@@ -94,7 +92,7 @@ export default function BackupScreen() {
     });
 
   const disconnect = async () => {
-    if (!(await confirm('Disconnect Google account?', 'Automatic backups stop. Backups already in your Google Drive are not deleted.', 'Disconnect'))) return;
+    if (!(await confirm('Stop backing up to Google Drive?', 'Daily backups stop. Backups already in your Google Drive are kept.', 'Disconnect Google account'))) return;
     await run('disconnect', async () => {
       await disconnectGoogle();
       await unregisterBackgroundBackup().catch(() => undefined);
@@ -121,16 +119,16 @@ export default function BackupScreen() {
   const restoreDrive = async (s: DriveSnapshotInfo) => {
     const what = s.manifest ? `${s.manifest.counts.cases} cases, ${s.manifest.counts.documents} documents, ${formatBytes(s.totalBytes ?? 0)}` : 'details unavailable';
     const ok = await confirm(
-      'Replace all data on this phone?',
-      `This replaces ALL cases and documents on this phone with the Google Drive backup of ${formatDateTime(s.createdAt)} (${what}).\n\n` +
-        'Anything added on this phone after that backup will be lost. A safety copy of the current data is kept on the phone for 7 days.',
-      'Replace and restore',
+      'Replace everything on this phone with this backup?',
+      `All cases and documents on this phone will be replaced by the backup from ${formatDateTime(s.createdAt)} (${what}). ` +
+        'Anything added after that backup will be lost; a safety copy of today’s data is kept on the phone for 7 days.',
+      'Replace with backup',
     );
     if (!ok) return;
     await run('restore', async () => {
       const r = await restoreFromDrive(s, { onProgress: setProgress });
       setSnapshots(null);
-      Alert.alert('Restore complete', restoredMessage(r));
+      showDialog('Your backup has been restored', restoredMessage(r), [{ text: 'Done' }], { icon: 'checkmark-circle-outline' });
     });
   };
 
@@ -156,34 +154,42 @@ export default function BackupScreen() {
     if (picked.canceled || !picked.assets?.[0]) return;
     const asset = picked.assets[0];
     if (!/\.cdbackup$/i.test(asset.name)) {
-      const go = await confirm('Not a .cdbackup file', `"${asset.name}" does not look like a Case Diary backup file. Try it anyway?`, 'Try anyway');
+      const go = await confirm('Use this file anyway?', `“${asset.name}” does not look like a Case Diary backup file (they end in .cdbackup).`, 'Try this file', false);
       if (!go) return;
     }
     const ok = await confirm(
-      'Replace all data on this phone?',
-      `This replaces ALL cases and documents on this phone with the contents of "${asset.name}"${asset.size ? ` (${formatBytes(asset.size)})` : ''}.\n\n` +
-        'Anything added on this phone after that backup will be lost. A safety copy of the current data is kept on the phone for 7 days.',
-      'Replace and restore',
+      'Replace everything on this phone with this backup?',
+      `All cases and documents on this phone will be replaced by “${asset.name}”${asset.size ? ` (${formatBytes(asset.size)})` : ''}. ` +
+        'Anything added after that backup will be lost; a safety copy of today’s data is kept on the phone for 7 days.',
+      'Replace with backup',
     );
     if (!ok) return;
     await run('restore', async () => {
       const r = await restoreFromBackupFile(asset.uri, setProgress);
-      Alert.alert('Restore complete', restoredMessage(r));
+      showDialog('Your backup has been restored', restoredMessage(r), [{ text: 'Done' }], { icon: 'checkmark-circle-outline' });
     });
   };
 
-  const tone = warning ? toneColors[warning.level === 'danger' ? 'danger' : 'warning'] : null;
+  const lastAny = [status.drive.lastSuccessAt, status.file.lastCreatedAt].filter(Boolean).sort().pop();
 
   return (
     <Screen>
       <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl }}>
-        {warning && tone ? (
-          <View style={[styles.banner, { backgroundColor: tone.bg }]} accessibilityLiveRegion="polite">
-            <Text style={[styles.bannerText, { color: tone.fg }]}>{warning.message}</Text>
-          </View>
-        ) : null}
+        {warning ? (
+          <Notice tone={warning.level === 'danger' ? 'danger' : 'warning'} icon="cloud-offline-outline" title={warning.message} message="Make a backup now using one of the two ways below." />
+        ) : (
+          <Notice
+            tone={lastAny ? 'success' : 'neutral'}
+            icon={lastAny ? 'checkmark-circle' : 'information-circle'}
+            title={lastAny ? 'Your cases are backed up' : 'No backup yet'}
+            message={lastAny ? `Last backup: ${ago(lastAny)}.` : 'Make your first backup using one of the two ways below.'}
+          />
+        )}
+        <Text style={[styles.body, { marginTop: spacing.md }]}>
+          A backup is a safe copy of all your cases and documents. If this phone is lost or broken, you can put everything back on a new phone.
+        </Text>
 
-        <SectionTitle title="Google Drive (automatic, daily)" />
+        <SectionTitle title="Way 1: Google Drive (automatic, every day)" />
         <Card>
           {!driveConfigured ? (
             <Text style={styles.body}>
@@ -193,40 +199,39 @@ export default function BackupScreen() {
           ) : !account ? (
             <>
               <Text style={styles.body}>
-                Connect your Google account to back up every day to a &quot;Case Diary Backup&quot; folder in your own Google Drive. Case Diary can only
-                see the files it creates there.
+                Step 1: tap “Connect Google account” and choose your account. Step 2: that’s all. Case Diary then saves a copy every day to a
+                “Case Diary Backup” folder in your own Google Drive, and can only see the files it creates there.
               </Text>
               <Button title="Connect Google account" icon="logo-google" onPress={connect} loading={busy === 'connect'} disabled={isBusy} style={{ marginTop: spacing.md }} />
             </>
           ) : (
             <>
-              <InfoRow label="Account" value={account.email} />
-              <InfoRow label="Last backup" value={ago(status.drive.lastSuccessAt)} />
+              <InfoRow label="Google account" value={account.email} />
+              <InfoRow label="Last backup to Google Drive" value={ago(status.drive.lastSuccessAt)} />
               {status.drive.lastBackupBytes ? (
                 <InfoRow label="Backup size" value={`${formatBytes(status.drive.lastBackupBytes)} · ${status.drive.lastDocumentCount ?? 0} documents`} />
               ) : null}
               {status.drive.lastError &&
               (!status.drive.lastSuccessAt || Date.parse(status.drive.lastError.at) > Date.parse(status.drive.lastSuccessAt)) ? (
-                <InlineError message={`Last attempt ${formatDateTime(status.drive.lastError.at)} failed: ${status.drive.lastError.message}`} />
+                <InlineError message={`The last backup on ${formatDateTime(status.drive.lastError.at)} did not finish: ${status.drive.lastError.message}`} />
               ) : null}
               <Divider />
-              <View style={styles.switchRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.switchLabel}>Only on Wi-Fi</Text>
-                  <Text style={styles.muted}>Automatic backups wait for Wi-Fi. &quot;Back up now&quot; always runs.</Text>
-                </View>
-                <Switch
-                  value={status.settings.wifiOnly}
-                  onValueChange={(v) => void updateStatus((s) => ({ ...s, settings: { ...s.settings, wifiOnly: v } }))}
-                  trackColor={{ true: colors.primary, false: colors.borderStrong }}
-                  accessibilityLabel="Only on Wi-Fi"
-                />
-              </View>
-              <Button title="Back up now" icon="cloud-upload-outline" onPress={backupNow} loading={busy === 'drive-backup'} disabled={isBusy} style={{ marginTop: spacing.md }} />
+              <SwitchRow
+                label="Back up only on Wi-Fi"
+                description={
+                  status.settings.wifiOnly
+                    ? 'On: daily backups wait for Wi-Fi, to save mobile data. “Back up now” always runs.'
+                    : 'Off: daily backups may use mobile data.'
+                }
+                value={status.settings.wifiOnly}
+                onChange={(v) => void updateStatus((s) => ({ ...s, settings: { ...s.settings, wifiOnly: v } }))}
+              />
+              <Button title="Back up now" icon="cloud-upload-outline" fullWidth onPress={backupNow} loading={busy === 'drive-backup'} disabled={isBusy} style={{ marginTop: spacing.md }} />
               <Button
                 title="Restore from Google Drive"
                 icon="cloud-download-outline"
                 variant="secondary"
+                fullWidth
                 onPress={showSnapshots}
                 loading={busy === 'list'}
                 disabled={isBusy}
@@ -234,7 +239,7 @@ export default function BackupScreen() {
               />
               {snapshots && snapshots.length > 0 ? (
                 <View style={{ marginTop: spacing.md }}>
-                  <Text style={styles.switchLabel}>Choose a backup to restore</Text>
+                  <Text style={styles.switchLabel}>Which backup do you want to put back? Tap one.</Text>
                   {snapshots.map((s, i) => (
                     <Pressable
                       key={s.snapshotId}
@@ -245,40 +250,41 @@ export default function BackupScreen() {
                     >
                       <Text style={styles.snapshotTitle}>
                         {formatDateTime(s.createdAt)}
-                        {i === 0 ? '  · latest' : ''}
+                        {i === 0 ? ' (newest)' : ''}
                       </Text>
                       <Text style={styles.muted}>
                         {s.manifest ? `${s.manifest.counts.cases} cases · ${s.manifest.counts.documents} documents · ${formatBytes(s.totalBytes ?? 0)}` : 'Details unavailable'}
                       </Text>
                     </Pressable>
                   ))}
-                  <Button title="Cancel" variant="ghost" compact onPress={() => setSnapshots(null)} />
+                  <Button title="Cancel" variant="ghost" fullWidth onPress={() => setSnapshots(null)} />
                 </View>
               ) : null}
-              <Button title="Disconnect Google account" variant="ghost" compact onPress={disconnect} disabled={isBusy} style={{ marginTop: spacing.sm }} />
+              <Button title="Disconnect Google account" variant="ghost" destructive fullWidth onPress={disconnect} disabled={isBusy} style={{ marginTop: spacing.sm }} />
             </>
           )}
         </Card>
 
-        <SectionTitle title="Backup file" />
+        <SectionTitle title="Way 2: Backup file (by hand)" />
         <Card>
           <Text style={styles.body}>
-            One file with all cases and documents. Save it to Google Drive, WhatsApp, email, a computer or a USB drive, and restore it on any
-            phone.
+            Step 1: tap “Create backup file”. Step 2: choose where to keep it, for example WhatsApp to yourself, email, or a computer. Keep it
+            safe: you can restore it on any phone.
           </Text>
           <InfoRow label="Last backup file" value={ago(status.file.lastCreatedAt)} />
           {status.file.lastSize ? <InfoRow label="Size" value={formatBytes(status.file.lastSize)} /> : null}
-          <Button title="Create backup file" icon="archive-outline" onPress={createFile} loading={busy === 'file-backup'} disabled={isBusy} style={{ marginTop: spacing.md }} />
+          <Button title="Create backup file" icon="archive-outline" fullWidth onPress={createFile} loading={busy === 'file-backup'} disabled={isBusy} style={{ marginTop: spacing.md }} />
           {lastFile ? (
             <View style={styles.row}>
-              <Button title="Share…" icon="share-outline" variant="secondary" compact onPress={() => void run('share', () => shareBackupFile(lastFile.uri))} disabled={isBusy} style={{ flex: 1 }} />
-              <Button title="Save to folder…" icon="folder-outline" variant="secondary" compact onPress={saveFile} disabled={isBusy} style={{ flex: 1 }} />
+              <Button title="Send the file again" icon="share-outline" variant="secondary" fullWidth onPress={() => void run('share', () => shareBackupFile(lastFile.uri))} disabled={isBusy} />
+              <Button title="Save to a folder" icon="folder-outline" variant="secondary" fullWidth onPress={saveFile} disabled={isBusy} />
             </View>
           ) : null}
           <Button
-            title="Restore from backup file"
+            title="Restore from a backup file"
             icon="document-attach-outline"
             variant="secondary"
+            fullWidth
             onPress={() => void restoreFile()}
             loading={busy === 'restore' && !snapshots}
             disabled={isBusy}
@@ -292,24 +298,20 @@ export default function BackupScreen() {
             <InlineError message={error} />
           </View>
         ) : null}
-        {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+        {notice ? <Notice tone="success" title={notice} style={{ marginTop: spacing.md }} /> : null}
       </ScrollView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { color: colors.text, fontSize: font.md, lineHeight: 21 },
-  muted: { color: colors.textMuted, fontSize: font.sm },
-  banner: { padding: spacing.md, borderRadius: radius.md, marginBottom: spacing.sm },
-  bannerText: { fontSize: font.md, fontWeight: '600' },
-  switchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm },
-  switchLabel: { fontSize: font.md, fontWeight: '600', color: colors.text, marginBottom: 2 },
-  row: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
-  snapshot: { paddingVertical: spacing.md, paddingHorizontal: spacing.sm, borderRadius: radius.md, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  snapshotTitle: { fontSize: font.md, fontWeight: '600', color: colors.text },
-  progressLabel: { fontSize: font.md, fontWeight: '600', color: colors.text, marginBottom: spacing.sm },
-  bar: { height: 8, borderRadius: 4, backgroundColor: colors.neutralBg, overflow: 'hidden', marginBottom: spacing.sm },
-  barFill: { height: 8, backgroundColor: colors.primary },
-  notice: { color: colors.success, fontWeight: '600', marginTop: spacing.md },
+  body: { color: colors.text, fontSize: font.body, lineHeight: lineHeight.body },
+  muted: { color: colors.textMuted, fontSize: font.caption },
+  switchLabel: { fontSize: font.body, fontWeight: '600', color: colors.text, marginBottom: 2 },
+  row: { gap: spacing.sm, marginTop: spacing.sm },
+  snapshot: { minHeight: 72, justifyContent: 'center', paddingVertical: spacing.md, paddingHorizontal: spacing.sm, borderRadius: radius.md, borderBottomWidth: 1, borderColor: colors.border },
+  snapshotTitle: { fontSize: font.bodyLarge, fontWeight: '600', color: colors.text },
+  progressLabel: { fontSize: font.bodyLarge, fontWeight: '600', color: colors.text, marginBottom: spacing.sm },
+  bar: { height: 12, borderRadius: 6, backgroundColor: colors.neutralBg, overflow: 'hidden', marginBottom: spacing.sm },
+  barFill: { height: 12, backgroundColor: colors.primary },
 });

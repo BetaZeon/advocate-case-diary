@@ -49,7 +49,7 @@ test('Jawabdawa prepared → sent → received moves through the queues', async 
   await page.goto(caseUrl(id, 'tracking'));
   await expect(page.getByTestId('jawabdawa-stage')).toHaveText('Signed Copy Received');
   await expect(page.getByText('India Post')).toBeVisible();
-  await page.getByRole('tab', { name: 'Activity' }).click();
+  await page.getByRole('tab', { name: 'History' }).click();
   await expect(page.getByRole('list', { name: 'Case activity timeline' }).getByRole('listitem')).toHaveCount(4);
 });
 
@@ -83,7 +83,7 @@ test('Assigned to Another Advocate → Archived → Restore', async ({ page }) =
   // the reason is mandatory (BRD §9 Option B)
   await queueRow(page, title).getByRole('button', { name: 'Assigned to Another Advocate' }).click();
   const assignDialog = page.getByRole('dialog');
-  await assignDialog.getByRole('button', { name: 'Confirm' }).click();
+  await assignDialog.getByRole('button', { name: 'Mark as given to another advocate' }).click();
   await expect(assignDialog.getByText(/Enter the reason/)).toBeVisible();
   await submitActionDialog(page, { assignReason: 'Company assigned it to its regional panel advocate' });
 
@@ -100,9 +100,10 @@ test('Assigned to Another Advocate → Archived → Restore', async ({ page }) =
 
   // archive from the detail page requires a reason
   await page.goto(caseUrl(id));
-  await page.getByRole('button', { name: 'Archive Case' }).click();
+  await page.getByRole('button', { name: 'More options' }).click();
+  await page.getByRole('menuitem', { name: 'Archive Case' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Confirm' }).click();
+  await dialog.getByRole('button', { name: 'Archive case' }).click();
   await expect(dialog.getByRole('alert').filter({ hasText: 'Select a reason' })).toBeVisible();
   await submitActionDialog(page, { reason: 'No longer required' });
   await expect(page.getByTestId('lifecycle')).toHaveText('Archived');
@@ -119,7 +120,7 @@ test('duplicate claim number shows a warning and can be overridden', async ({ pa
   await expect(dialog.getByText('Possible duplicate case')).toBeVisible();
   await expect(dialog.getByText(code)).toBeVisible();
   await expect(dialog.getByText('Matches on claim number')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Create anyway' }).click();
+  await dialog.getByRole('button', { name: 'Add case anyway' }).click();
   await page.waitForURL(CASE_URL);
   await expect(page.getByRole('heading', { name: second })).toBeVisible();
 });
@@ -132,19 +133,19 @@ test('editing a case into a duplicate claim number warns, then saves with "Save 
 
   await page.goto(`/cases/edit/?id=${id}`);
   await page.getByLabel('Claim number', { exact: true }).fill(claim.toLowerCase());
-  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByRole('button', { name: 'Save case', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('Possible duplicate case')).toBeVisible();
   await expect(dialog.getByText(firstCode)).toBeVisible();
   await dialog.getByRole('button', { name: 'Save anyway' }).click();
   await page.waitForURL((u) => u.pathname === '/cases/view/' && u.searchParams.get('id') === id);
-  await page.getByRole('tab', { name: 'Activity' }).click();
+  await page.getByRole('tab', { name: 'History' }).click();
   await expect(page.getByText(/Case details updated: claim_number/)).toBeVisible();
 });
 
 test('required fields show field-level errors', async ({ page }) => {
   await page.goto('/cases/new/');
-  await page.getByRole('button', { name: 'Create case' }).click();
+  await page.getByRole('button', { name: 'Add case', exact: true }).click();
   await expect(page.getByText('Select a company')).toBeVisible();
   await expect(page.getByText('Case title is required')).toBeVisible();
   await expect(page.getByText('Claimant name is required')).toBeVisible();

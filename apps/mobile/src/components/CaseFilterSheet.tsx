@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { CaseSortColumn } from '@cms/api';
@@ -54,12 +55,13 @@ function FilterForm({ visible, onClose, filters, sortKey, onApply, showLifecycle
     <BottomSheet
       visible={visible}
       onClose={onClose}
-      title="Filter & sort"
+      title="Filter and sort cases"
+      subtitle="Choose what to show, then tap “Show cases”."
       scroll
       footer={
         <>
-          <Button title="Clear" variant="secondary" style={{ flex: 1 }} onPress={() => onApply({}, 'updated')} />
-          <Button title="Apply" icon="checkmark" style={{ flex: 1.4 }} onPress={() => onApply(f, sort)} />
+          <Button title="Clear all" icon="close-circle-outline" variant="secondary" style={{ flex: 1 }} onPress={() => onApply({}, 'updated')} />
+          <Button title="Show cases" icon="checkmark" style={{ flex: 1.4 }} onPress={() => onApply(f, sort)} />
         </>
       }
     >
@@ -76,12 +78,13 @@ function FilterForm({ visible, onClose, filters, sortKey, onApply, showLifecycle
       />
       {showLifecycle ? (
         <View style={{ marginBottom: spacing.md }}>
-          <Text style={styles.label}>Status</Text>
+          <Text style={styles.label}>Case status (tap to choose one or more)</Text>
           <View style={styles.pills}>
             {CASE_LIFECYCLE.map((l) => {
               const on = (f.lifecycle ?? []).includes(l);
               return (
                 <Pressable key={l} onPress={() => toggleLifecycle(l)} style={[styles.pill, on && styles.pillOn]} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
+                  {on ? <Ionicons name="checkmark" size={18} color={colors.onPrimary} /> : null}
                   <Text style={[styles.pillText, on && { color: colors.onPrimary }]}>{LABELS.lifecycle[l]}</Text>
                 </Pressable>
               );
@@ -115,10 +118,10 @@ function FilterForm({ visible, onClose, filters, sortKey, onApply, showLifecycle
       />
       <View style={{ flexDirection: 'row', gap: spacing.sm }}>
         <View style={{ flex: 1 }}>
-          <DateField label="Appointed from" value={f.appointment_from} onChange={(v) => set({ appointment_from: v ?? undefined })} placeholder="Any" />
+          <DateField label="Appointed on or after" value={f.appointment_from} onChange={(v) => set({ appointment_from: v ?? undefined })} placeholder="Any" />
         </View>
         <View style={{ flex: 1 }}>
-          <DateField label="Appointed to" value={f.appointment_to} onChange={(v) => set({ appointment_to: v ?? undefined })} placeholder="Any" />
+          <DateField label="Appointed on or before" value={f.appointment_to} onChange={(v) => set({ appointment_to: v ?? undefined })} placeholder="Any" />
         </View>
       </View>
     </BottomSheet>
@@ -126,9 +129,9 @@ function FilterForm({ visible, onClose, filters, sortKey, onApply, showLifecycle
 }
 
 const styles = StyleSheet.create({
-  label: { fontSize: font.sm, fontWeight: '600', color: colors.text, marginBottom: 6 },
+  label: { fontSize: font.caption, fontWeight: '600', color: colors.textSecondary, marginBottom: 6 },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  pill: { minHeight: 40, paddingHorizontal: spacing.md, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.borderStrong, justifyContent: 'center' },
+  pill: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: spacing.lg, borderRadius: radius.pill, borderWidth: 1.5, borderColor: colors.borderStrong, backgroundColor: colors.surface },
   pillOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  pillText: { fontSize: font.sm, fontWeight: '600', color: colors.text },
+  pillText: { fontSize: font.body, fontWeight: '600', color: colors.text },
 });

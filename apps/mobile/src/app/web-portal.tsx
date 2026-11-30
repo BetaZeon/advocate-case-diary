@@ -1,13 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { formatDateTime, type PairedDevice } from '@cms/shared';
+import { showDialog } from '@/components/Dialog';
 import { Screen } from '@/components/Screen';
 import { Button, Card, InlineError, SectionTitle } from '@/components/ui';
 import { useLockStatus } from '@/lock/LockProvider';
-import { colors, font, radius, spacing } from '@/theme';
+import { colors, font, lineHeight, radius, spacing } from '@/theme';
 import { DEFAULT_PORTAL_PORT, pairUrl, portal, usePortal } from '@/webPortal';
 
 async function openHotspotSettings() {
@@ -72,15 +73,15 @@ export default function WebPortalScreen() {
   };
 
   const disconnect = (d: PairedDevice) =>
-    Alert.alert('Disconnect browser?', `${d.name} will need the pairing code again.`, [
+    showDialog(`Disconnect ${d.name}?`, 'That laptop will need to type the pairing code again to open Case Diary.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Disconnect', style: 'destructive', onPress: () => (portal.disconnect(d.id), refresh()) },
+      { text: 'Disconnect laptop', style: 'destructive', onPress: () => (portal.disconnect(d.id), refresh()) },
     ]);
 
   const disconnectAll = () =>
-    Alert.alert('Disconnect all browsers?', 'Every paired laptop will need the pairing code again.', [
+    showDialog('Disconnect all laptops?', 'Every laptop will need to type the pairing code again to open Case Diary.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Disconnect all', style: 'destructive', onPress: () => (portal.disconnectAll(), refresh()) },
+      { text: 'Disconnect all laptops', style: 'destructive', onPress: () => (portal.disconnectAll(), refresh()) },
     ]);
 
   const primary = s.addresses[0];
@@ -89,74 +90,97 @@ export default function WebPortalScreen() {
   return (
     <Screen banners={false}>
       <ScrollView contentContainerStyle={styles.scroll}>
-        <Card style={styles.toggleCard}>
-          <Ionicons name={s.running ? 'wifi' : 'wifi-outline'} size={28} color={s.running ? colors.success : colors.textMuted} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.toggleTitle}>{s.running ? 'Web portal is on' : 'Web portal is off'}</Text>
-            <Text style={styles.muted}>{s.running ? 'Laptops on the same network can open Case Diary.' : 'Turn on to use Case Diary from a laptop browser.'}</Text>
+        <Card style={{ gap: spacing.md }}>
+          <View style={styles.toggleRow}>
+            <View style={[styles.statusIcon, { backgroundColor: s.running ? colors.successSoft : colors.neutralBg }]}>
+              <Ionicons name={s.running ? 'wifi' : 'wifi-outline'} size={28} color={s.running ? colors.success : colors.textMuted} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.toggleTitle} accessibilityLiveRegion="polite">
+                {s.starting ? 'Starting the web portal…' : s.running ? 'The web portal is on' : 'The web portal is off'}
+              </Text>
+              <Text style={styles.body}>
+                {s.running ? 'A laptop connected to this phone can now open Case Diary. Follow the steps below.' : 'Turn it on to use Case Diary in a laptop’s web browser.'}
+              </Text>
+            </View>
           </View>
-          {s.starting ? (
-            <ActivityIndicator color={colors.primary} />
+          {s.running ? (
+            <Button title="Stop the web portal" icon="stop-circle-outline" variant="secondary" destructive fullWidth onPress={() => toggle(false)} testID="portal-switch" />
           ) : (
-            <Switch value={s.running} onValueChange={toggle} disabled={!s.available} accessibilityLabel="Web portal" testID="portal-switch" trackColor={{ true: colors.success }} />
+            <Button
+              title="Start the web portal"
+              icon="play-circle-outline"
+              fullWidth
+              onPress={() => toggle(true)}
+              loading={s.starting}
+              disabled={!s.available}
+              testID="portal-switch"
+            />
           )}
         </Card>
         {!s.available ? <InlineError message="The web portal needs the Android build of Case Diary." /> : null}
         <InlineError message={s.error ?? readError} />
-        {!s.running && s.lastStopReason === 'notification' ? <Text style={styles.muted}>Stopped from the notification.</Text> : null}
+        {!s.running && s.lastStopReason === 'notification' ? <Text style={styles.muted}>It was stopped from the notification.</Text> : null}
 
         {s.running ? (
           <>
-            <SectionTitle title="1. On the laptop, open" />
+            <SectionTitle title="1. Connect the laptop to this phone" />
+            <Card style={{ gap: spacing.md }}>
+              <Text style={styles.body}>
+                Turn on this phone’s hotspot, then on the laptop choose this phone’s hotspot in the Wi-Fi list. No internet is needed. (Or put the
+                laptop and phone on the same Wi-Fi.)
+              </Text>
+              <Button title="Open hotspot settings" icon="radio-outline" variant="secondary" fullWidth onPress={() => void openHotspotSettings()} />
+            </Card>
+
+            <SectionTitle title="2. On the laptop, open this address" subtitle="Type it in the address bar at the top of the web browser." />
             <Card style={styles.center}>
               {s.addresses.length === 0 ? (
-                <Text style={styles.warn}>No network found. Turn on the hotspot or connect to Wi-Fi.</Text>
+                <Text style={styles.warn}>No network found yet. Turn on the hotspot or connect to Wi-Fi.</Text>
               ) : (
                 s.addresses.map((a) => (
                   <View key={`${a.iface}-${a.ip}`} style={styles.center}>
                     <Text style={styles.address} selectable testID="portal-address">
                       http://{a.ip}:{s.port}
                     </Text>
-                    <Text style={styles.muted}>{a.kind === 'hotspot' ? 'Hotspot' : a.kind === 'wifi' ? 'Wi-Fi' : a.iface}</Text>
+                    <Text style={styles.muted}>{a.kind === 'hotspot' ? 'Through the hotspot' : a.kind === 'wifi' ? 'Through Wi-Fi' : a.iface}</Text>
                   </View>
                 ))
               )}
               {url ? (
                 <View style={styles.qr}>
                   <QRCode value={url} size={180} />
-                  <Text style={styles.muted}>Scan with the laptop or tablet camera</Text>
+                  <Text style={styles.muted}>Or scan this with a tablet or laptop camera.</Text>
                 </View>
               ) : null}
             </Card>
 
-            <SectionTitle title="2. Enter this pairing code" />
+            <SectionTitle title="3. Type this code on the laptop" />
             <Card style={styles.center}>
               <Text style={styles.code} selectable testID="pairing-code" accessibilityLabel={`Pairing code ${code?.split('').join(' ')}`}>
                 {code ? formatCode(code) : '— — —'}
               </Text>
-              <Button title="New code" icon="refresh" variant="secondary" compact onPress={newCode} />
+              <Button title="Get a new code" icon="refresh" variant="secondary" onPress={newCode} />
             </Card>
 
             <SectionTitle
-              title={`Connected browsers (${devices.length})`}
-              right={devices.length > 1 ? <Button title="Disconnect all" variant="ghost" compact onPress={disconnectAll} /> : undefined}
+              title={`Connected laptops (${devices.length})`}
+              right={devices.length > 1 ? <Button title="Disconnect all" variant="ghost" destructive compact onPress={disconnectAll} /> : undefined}
             />
             <Card style={{ padding: 0 }}>
               {devices.length === 0 ? (
-                <Text style={styles.emptyLine}>No browser paired yet.</Text>
+                <Text style={styles.emptyLine}>No laptop connected yet.</Text>
               ) : (
-                devices.map((d) => (
-                  <View key={d.id} style={styles.device}>
-                    <Ionicons name="laptop-outline" size={22} color={colors.primary} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.deviceName} numberOfLines={1}>
-                        {d.name}
-                      </Text>
-                      <Text style={styles.muted} numberOfLines={1}>
-                        {d.last_ip ?? '—'} · last seen {formatDateTime(d.last_seen_at)}
-                      </Text>
+                devices.map((d, i) => (
+                  <View key={d.id} style={[styles.device, i < devices.length - 1 && styles.deviceBorder]}>
+                    <View style={styles.deviceTop}>
+                      <Ionicons name="laptop-outline" size={24} color={colors.primary} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.deviceName}>{d.name}</Text>
+                        <Text style={styles.muted}>Last used {formatDateTime(d.last_seen_at)}</Text>
+                      </View>
                     </View>
-                    <Button title="Disconnect" variant="ghost" compact onPress={() => disconnect(d)} />
+                    <Button title="Disconnect" icon="close-circle-outline" variant="secondary" destructive compact onPress={() => disconnect(d)} />
                   </View>
                 ))
               )}
@@ -164,19 +188,17 @@ export default function WebPortalScreen() {
           </>
         ) : null}
 
-        <SectionTitle title="Tips" />
-        <Card style={{ gap: spacing.sm }}>
-          <Text style={styles.tip}>• Turn on the phone&apos;s Hotspot and connect the laptop to it. No internet is needed.</Text>
-          <Button title="Open hotspot settings" icon="radio-outline" variant="secondary" compact onPress={() => void openHotspotSettings()} />
-          <Text style={styles.tip}>• Or put both on the same Wi-Fi network.</Text>
-          <Text style={styles.tip}>• Keep this phone nearby and charged. Stop the portal from here or from the notification.</Text>
+        <SectionTitle title="Good to know" />
+        <Card style={{ gap: spacing.md }}>
+          <Text style={styles.tip}>Keep this phone near the laptop and charged. You can stop the portal here or from the notification.</Text>
           <Text style={styles.tip}>
-            • If the portal stops by itself (common on Xiaomi, Oppo, Vivo, Realme phones), allow Case Diary to run in the background: set battery
-            use to &quot;Unrestricted&quot; / &quot;Don&apos;t optimise&quot;. If Android closes the app, press Start again.
+            If the portal stops by itself (common on Xiaomi, Oppo, Vivo and Realme phones), allow Case Diary to run in the background: set battery
+            use to “Unrestricted” or “Don’t optimise”.
           </Text>
-          <Button title="Allow running in background" icon="battery-charging-outline" variant="secondary" compact onPress={() => void openBatterySettings()} />
+          <Button title="Allow running in background" icon="battery-charging-outline" variant="secondary" fullWidth onPress={() => void openBatterySettings()} />
           <Text style={styles.tip}>
-            • The portal keeps running while the app is locked{lockStatus ? ` (now ${lockStatus === 'unlocked' ? 'unlocked' : 'locked'})` : ''}. Browsers sign out after 30 idle minutes.
+            The portal keeps running while the app is locked{lockStatus ? ` (the app is ${lockStatus === 'unlocked' ? 'unlocked' : 'locked'} now)` : ''}. The laptop
+            signs out after 30 minutes without use.
           </Text>
         </Card>
       </ScrollView>
@@ -185,17 +207,21 @@ export default function WebPortalScreen() {
 }
 
 const styles = StyleSheet.create({
-  scroll: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.sm },
-  toggleCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  toggleTitle: { fontSize: font.lg, fontWeight: '700', color: colors.text },
-  muted: { color: colors.textMuted, fontSize: font.sm },
-  warn: { color: colors.warning, fontWeight: '600', textAlign: 'center' },
+  scroll: { padding: spacing.lg, paddingBottom: spacing.xxxl, gap: spacing.sm },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  statusIcon: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
+  toggleTitle: { fontSize: font.title, lineHeight: lineHeight.title, fontWeight: '700', color: colors.text },
+  body: { color: colors.textSecondary, fontSize: font.body, lineHeight: lineHeight.body },
+  muted: { color: colors.textMuted, fontSize: font.caption },
+  warn: { color: colors.warning, fontSize: font.body, fontWeight: '600', textAlign: 'center' },
   center: { alignItems: 'center', gap: spacing.sm },
-  address: { fontSize: 24, fontWeight: '800', color: colors.primary, textAlign: 'center' },
+  address: { fontSize: 28, lineHeight: 36, fontWeight: '800', color: colors.primary, textAlign: 'center' },
   qr: { alignItems: 'center', gap: spacing.sm, padding: spacing.md, backgroundColor: colors.surface, borderRadius: radius.md },
-  code: { fontSize: 44, fontWeight: '800', letterSpacing: 6, color: colors.text, fontVariant: ['tabular-nums'] },
-  emptyLine: { padding: spacing.lg, color: colors.textMuted },
-  device: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingLeft: spacing.lg, paddingRight: spacing.xs, minHeight: 60, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  deviceName: { fontSize: font.md, fontWeight: '600', color: colors.text },
-  tip: { color: colors.text, fontSize: font.md },
+  code: { fontSize: 56, lineHeight: 68, fontWeight: '800', letterSpacing: 8, color: colors.text, fontVariant: ['tabular-nums'] },
+  emptyLine: { padding: spacing.lg, color: colors.textMuted, fontSize: font.body },
+  device: { gap: spacing.sm, padding: spacing.lg },
+  deviceBorder: { borderBottomWidth: 1, borderBottomColor: colors.border },
+  deviceTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  deviceName: { fontSize: font.bodyLarge, fontWeight: '600', color: colors.text },
+  tip: { color: colors.text, fontSize: font.body, lineHeight: lineHeight.body },
 });

@@ -30,7 +30,7 @@ export function CaseFilterPanel({
 
   return (
     <form
-      className="grid gap-3 border-b bg-slate-50/60 p-3 sm:grid-cols-2 lg:grid-cols-4"
+      className="grid gap-5 border-b bg-background p-5 sm:grid-cols-2 lg:grid-cols-4"
       onSubmit={(e) => {
         e.preventDefault();
         apply();
@@ -98,27 +98,27 @@ export function CaseFilterPanel({
         </NativeSelect>
       </div>
       <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1.5 text-sm font-medium text-text-secondary">Appointment date</legend>
-        <div className="flex items-center gap-1">
+        <legend className="mb-1.5 text-base font-semibold text-text-secondary">Appointment date</legend>
+        <div className="flex flex-wrap items-center gap-2">
           <Input type="date" aria-label="Appointment date from" value={draft.app_from} onChange={(e) => set('app_from', e.target.value)} />
-          <span className="text-sm text-muted-foreground">to</span>
+          <span className="text-base text-text-secondary">to</span>
           <Input type="date" aria-label="Appointment date to" value={draft.app_to} onChange={(e) => set('app_to', e.target.value)} />
         </div>
       </fieldset>
       <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1.5 text-sm font-medium text-text-secondary">Created date</legend>
-        <div className="flex items-center gap-1">
+        <legend className="mb-1.5 text-base font-semibold text-text-secondary">Created date</legend>
+        <div className="flex flex-wrap items-center gap-2">
           <Input type="date" aria-label="Created date from" value={draft.created_from} onChange={(e) => set('created_from', e.target.value)} />
-          <span className="text-sm text-muted-foreground">to</span>
+          <span className="text-base text-text-secondary">to</span>
           <Input type="date" aria-label="Created date to" value={draft.created_to} onChange={(e) => set('created_to', e.target.value)} />
         </div>
       </fieldset>
-      <div className="flex items-end gap-2">
-        <Button type="submit" size="sm">
+      <div className="flex flex-wrap items-end gap-3">
+        <Button type="submit">
           <Filter /> Apply filters
         </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={clear}>
-          <X /> Clear
+        <Button type="button" variant="outline" onClick={clear}>
+          <X /> Clear filters
         </Button>
       </div>
     </form>

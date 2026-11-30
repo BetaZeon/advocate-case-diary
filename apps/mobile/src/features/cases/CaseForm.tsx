@@ -1,17 +1,26 @@
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Controller, useForm, type Resolver } from 'react-hook-form';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { duplicateCaseCodes, isCmsError, useCreateCase, useUpdateCase } from '@cms/api';
 import { caseInputSchema, type CaseInput, type CreateCaseResult } from '@cms/shared';
 import { FIELDS, emptyCaseForm, toCaseInput, type CaseFormValues } from './caseFormValues';
+import { showDialog } from '@/components/Dialog';
 import { DateField, SelectField, SwitchRow, TextField } from '@/components/fields';
 import { Button, Card, InlineError, SectionTitle } from '@/components/ui';
 import { errorMessage, fieldErrorMap } from '@/lib/errors';
 import { useCompanyOptions } from '@/lib/useCompanyOptions';
-import { colors, font, spacing } from '@/theme';
+import { colors, font, lineHeight, spacing } from '@/theme';
 
 export { caseToForm, emptyCaseForm, toCaseInput, type CaseFormValues } from './caseFormValues';
+
+const FRIENDLY: Record<string, string> = {
+  claim_amount: 'Enter the amount in numbers only, for example 1500000.',
+  company_id: 'Choose the company that gave you this case.',
+  appointment_date: 'Choose the appointment date.',
+  case_title: 'Type the case title, for example “Ram Kumar vs Shyam Lal”.',
+  claimant_name: 'Type the claimant’s name.',
+};
 
 /** react-hook-form resolver backed by the shared zod schema. */
 const resolver: Resolver<CaseFormValues> = async (values) => {
@@ -20,7 +29,7 @@ const resolver: Resolver<CaseFormValues> = async (values) => {
   const errors: Record<string, { type: string; message: string }> = {};
   for (const issue of r.error.issues) {
     const k = String(issue.path[0] ?? '_');
-    if (!errors[k]) errors[k] = { type: issue.code, message: k === 'claim_amount' ? 'Enter a valid amount' : issue.message };
+    if (!errors[k]) errors[k] = { type: issue.code, message: FRIENDLY[k] ?? issue.message };
   }
   return { values: {}, errors };
 };
@@ -99,7 +108,10 @@ export function CaseForm({ mode, initial, caseId }: { mode: 'create' | 'edit'; i
       if (dirty.length === 0) return router.back();
       submitUpdate(patch, false);
     },
-    () => Alert.alert('Check the form', 'Some required fields are missing or invalid.'),
+    () =>
+      showDialog('Some details need fixing', 'Look for the red messages under the fields, fix them, then try again.', [{ text: 'Fix the details' }], {
+        icon: 'alert-circle-outline',
+      }),
   )();
 
   const text = (name: keyof CaseFormValues, label: string, extra: Partial<ComponentProps<typeof TextField>> = {}) => (
@@ -127,83 +139,79 @@ export function CaseForm({ mode, initial, caseId }: { mode: 'create' | 'edit'; i
       <ScrollView ref={scrollRef} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         {duplicates ? (
           <Card style={styles.dup}>
-            <Text style={styles.dupTitle}>Possible duplicate</Text>
-            <Text style={styles.dupText}>These existing cases have the same appointment reference or claim number:</Text>
+            <Text style={styles.dupTitle} accessibilityRole="header">
+              This case may already be saved
+            </Text>
+            <Text style={styles.dupText}>These cases have the same appointment reference or claim number. Tap one to look at it.</Text>
             {duplicates.map((d) => (
               <Pressable key={d.id} onPress={() => router.push({ pathname: '/case/[id]', params: { id: d.id } })} style={styles.dupRow} accessibilityRole="link">
                 <Text style={styles.dupCode}>{d.case_code}</Text>
-                <Text style={styles.dupText} numberOfLines={1}>
-                  {d.case_title} · matches {d.match === 'claim_number' ? 'claim no.' : 'appointment ref.'}
+                <Text style={styles.dupText} numberOfLines={2}>
+                  {d.case_title} · same {d.match === 'claim_number' ? 'claim number' : 'appointment reference'}
                 </Text>
               </Pressable>
             ))}
-            <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md }}>
-              <Button title="Review" variant="secondary" compact onPress={() => setDuplicates(null)} style={{ flex: 1 }} />
-              <Button title="Create anyway" compact onPress={() => submitCreate(getValues(), true)} loading={create.isPending} style={{ flex: 1.4 }} />
+            <View style={{ gap: spacing.sm, marginTop: spacing.md }}>
+              <Button title="Add as a new case anyway" icon="add-circle-outline" fullWidth onPress={() => submitCreate(getValues(), true)} loading={create.isPending} />
+              <Button title="Go back and check" variant="secondary" fullWidth onPress={() => setDuplicates(null)} />
             </View>
           </Card>
         ) : null}
 
         {editDuplicates ? (
           <Card style={styles.dup}>
-            <Text style={styles.dupTitle}>Possible duplicate</Text>
+            <Text style={styles.dupTitle} accessibilityRole="header">
+              Another case has the same details
+            </Text>
             <Text style={styles.dupText}>
-              With these changes the company + appointment reference or claim number matches{' '}
-              {editDuplicates.codes.length ? 'these existing cases:' : 'an existing case.'}
+              With these changes, the company and appointment reference or claim number match{' '}
+              {editDuplicates.codes.length ? 'these cases:' : 'another case.'}
             </Text>
             {editDuplicates.codes.map((code) => (
               <Text key={code} style={[styles.dupCode, styles.dupRow]}>
                 {code}
               </Text>
             ))}
-            <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md }}>
-              <Button title="Review" variant="secondary" compact onPress={() => setEditDuplicates(null)} style={{ flex: 1 }} />
-              <Button title="Save anyway" compact onPress={() => submitUpdate(editDuplicates.patch, true)} loading={update.isPending} style={{ flex: 1.4 }} />
+            <View style={{ gap: spacing.sm, marginTop: spacing.md }}>
+              <Button title="Save changes anyway" icon="checkmark" fullWidth onPress={() => submitUpdate(editDuplicates.patch, true)} loading={update.isPending} />
+              <Button title="Go back and check" variant="secondary" fullWidth onPress={() => setEditDuplicates(null)} />
             </View>
           </Card>
         ) : null}
 
-        <SectionTitle title="Appointment" />
+        <SectionTitle title="Company and appointment" subtitle="Who gave you this case, and when." />
         <Card>
           <Controller
             control={control}
             name="company_id"
             render={({ field, fieldState }) => (
               <SelectField
-                label="Insurance company (assigned by)"
+                label="Insurance company that gave the case"
                 required
                 value={field.value || null}
                 options={companies.options}
                 loading={companies.isLoading}
                 searchable
-                placeholder={companies.options.length === 0 && !companies.isLoading ? 'Add a company first (More → Companies)' : 'Select company'}
+                placeholder={companies.options.length === 0 && !companies.isLoading ? 'Add a company first (More, then Companies)' : 'Choose a company'}
                 onChange={(v) => field.onChange(v ?? '')}
                 error={fieldState.error?.message}
               />
             )}
           />
           {date('appointment_date', 'Appointment date', true)}
-          {text('appointment_ref_no', 'Appointment ref. no.', { autoCapitalize: 'characters' })}
-          {mode === 'create' ? (
-            <SwitchRow
-              label="Needs registration?"
-              description="On: the case starts in Registration Pending (sent for registration). Off: it starts in My Allocated Cases."
-              value={needsRegistration}
-              onChange={setNeedsRegistration}
-            />
-          ) : null}
+          {text('appointment_ref_no', 'Appointment reference number', { autoCapitalize: 'characters' })}
         </Card>
 
-        <SectionTitle title="Case" />
+        <SectionTitle title="Case details" />
         <Card>
-          {text('case_title', 'Case title', { required: true, placeholder: 'e.g. Ram Kumar vs Shyam Lal & Ors.' })}
+          {text('case_title', 'Case title', { required: true, placeholder: 'e.g. Ram Kumar vs Shyam Lal and others' })}
           {text('case_number', 'Case number', { placeholder: 'e.g. MACP 123/2025' })}
           {text('case_type', 'Case type', { placeholder: 'e.g. MACT' })}
           {text('court_name', 'Court', { placeholder: 'e.g. MACT, Lucknow' })}
-          <View style={styles.row}>
-            <View style={{ flex: 1 }}>{text('district', 'District')}</View>
-            <View style={{ flex: 1 }}>{text('state', 'State')}</View>
-          </View>
+          {text('district', 'District')}
+          {text('state', 'State')}
+          {text('description', 'Description', { multiline: true, maxLength: 5000 })}
+          {text('remarks', 'Remarks', { multiline: true, maxLength: 5000 })}
         </Card>
 
         <SectionTitle title="Parties" />
@@ -212,31 +220,45 @@ export function CaseForm({ mode, initial, caseId }: { mode: 'create' | 'edit'; i
           {text('opposite_party_name', 'Opposite party')}
         </Card>
 
-        <SectionTitle title="Insurance / claim" />
+        <SectionTitle title="Claim and vehicle" />
         <Card>
-          {text('insurance_company', 'Insurer (if different)')}
+          {text('insurance_company', 'Insurer, if different from the company above')}
           {text('policy_number', 'Policy number', { autoCapitalize: 'characters' })}
           {text('claim_number', 'Claim number', { autoCapitalize: 'characters' })}
           {date('accident_date', 'Accident date')}
-          {text('vehicle_reg_no', 'Vehicle reg. no.', { autoCapitalize: 'characters', placeholder: 'e.g. UP32AB1234' })}
-          {text('claim_amount', 'Claim amount (₹)', { keyboardType: 'decimal-pad', placeholder: 'e.g. 1500000' })}
+          {text('vehicle_reg_no', 'Vehicle registration number', { autoCapitalize: 'characters', placeholder: 'e.g. UP32AB1234' })}
+          {text('claim_amount', 'Claim amount in rupees (₹)', { keyboardType: 'decimal-pad', placeholder: 'e.g. 1500000' })}
         </Card>
 
-        <SectionTitle title="Notes" />
-        <Card>
-          {text('description', 'Description', { multiline: true, maxLength: 5000 })}
-          {text('remarks', 'Remarks', { multiline: true, maxLength: 5000 })}
-        </Card>
+        {mode === 'create' ? (
+          <>
+            <SectionTitle title="Registration" />
+            <Card>
+              <SwitchRow
+                label="Does this case need registration?"
+                description={
+                  needsRegistration
+                    ? 'Yes: the case starts in “Registration pending” until you get it back.'
+                    : 'No: the case starts in “My allocated cases”.'
+                }
+                value={needsRegistration}
+                onChange={setNeedsRegistration}
+              />
+            </Card>
+          </>
+        ) : null}
 
-        <View style={{ marginTop: spacing.lg, gap: spacing.sm }}>
+        <View style={{ marginTop: spacing.xl, gap: spacing.md }}>
           <InlineError message={mutationError ? errorMessage(mutationError) : null} />
           <Button
-            title={mode === 'create' ? 'Create case' : 'Save changes'}
-            icon="checkmark"
+            title={mode === 'create' ? 'Add case' : 'Save changes'}
+            icon={mode === 'create' ? 'add-circle-outline' : 'checkmark'}
+            fullWidth
             onPress={onSubmit}
             loading={create.isPending || update.isPending}
-           
+            testID="case-form-submit"
           />
+          <Button title="Cancel" variant="ghost" fullWidth onPress={() => router.back()} />
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -245,10 +267,9 @@ export function CaseForm({ mode, initial, caseId }: { mode: 'create' | 'edit'; i
 
 const styles = StyleSheet.create({
   scroll: { padding: spacing.lg, paddingBottom: spacing.xxl * 2 },
-  row: { flexDirection: 'row', gap: spacing.sm },
-  dup: { backgroundColor: colors.warningBg, borderColor: colors.warning, marginBottom: spacing.sm },
-  dupTitle: { fontSize: font.lg, fontWeight: '700', color: colors.warning },
-  dupText: { fontSize: font.sm, color: colors.text, marginTop: 2, flexShrink: 1 },
-  dupRow: { paddingVertical: spacing.sm, minHeight: 44, justifyContent: 'center' },
-  dupCode: { fontSize: font.sm, fontWeight: '700', color: colors.primary },
+  dup: { backgroundColor: colors.warningSoft, borderColor: colors.warning, marginBottom: spacing.sm },
+  dupTitle: { fontSize: font.title, lineHeight: lineHeight.title, fontWeight: '700', color: colors.text },
+  dupText: { fontSize: font.body, lineHeight: lineHeight.body, color: colors.text, marginTop: 2, flexShrink: 1 },
+  dupRow: { paddingVertical: spacing.sm, minHeight: 48, justifyContent: 'center' },
+  dupCode: { fontSize: font.body, fontWeight: '700', color: colors.primary },
 });

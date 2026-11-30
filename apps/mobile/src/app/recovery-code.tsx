@@ -1,6 +1,7 @@
 import { Stack, router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet, Text } from 'react-native';
+import { showDialog } from '@/components/Dialog';
 import { Screen } from '@/components/Screen';
 import { Button, Card, InlineError } from '@/components/ui';
 import { useLock } from '@/lock/LockProvider';
@@ -66,7 +67,7 @@ export default function RecoveryCodeScreen() {
               intro="From now on, only this code works. Your old recovery code no longer works."
               onDone={async () => {
                 await lock.saveRecoveryCode(code);
-                Alert.alert('Recovery code saved', 'Keep the written code in a safe place.');
+                showDialog('Your recovery code is saved', 'Keep the written code in a safe place, away from this phone.', [{ text: 'Done' }], { icon: 'checkmark-circle-outline' });
                 router.back();
               }}
             />

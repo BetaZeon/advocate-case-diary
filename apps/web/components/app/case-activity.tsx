@@ -33,26 +33,26 @@ export function CaseActivityTimeline({ caseId }: { caseId: string }) {
   if (q.isLoading) return <LoadingBlock rows={6} />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   const rows = q.data ?? [];
-  if (rows.length === 0) return <EmptyState title="No activity recorded yet" />;
+  if (rows.length === 0) return <EmptyState title="No history recorded yet" />;
   // API returns newest first; BRD §14 wants chronological order.
   const chronological = [...rows].reverse();
   return (
     <Card>
-      <CardContent className="p-4 sm:p-5">
-        <ol className="relative ml-2 border-l border-slate-200" aria-label="Case activity timeline">
+      <CardContent className="p-5 sm:p-6">
+        <ol className="relative ml-2 border-l-2 border-border" aria-label="Case activity timeline">
           {chronological.map((a) => {
             const meta = Object.entries(a.metadata ?? {}).filter(
               ([k, v]) => META_LABELS[k] && v !== null && v !== '' && (typeof v === 'string' || typeof v === 'number'),
             );
             return (
-              <li key={a.id} className="mb-5 ml-5 last:mb-0">
-                <span className={cn('absolute -left-[6px] mt-1.5 size-3 rounded-full ring-4 ring-white', EVENT_COLOR[a.event_type] ?? 'bg-blue-500')} aria-hidden />
+              <li key={a.id} className="mb-6 ml-6 last:mb-0">
+                <span className={cn('absolute -left-[8px] mt-1.5 size-3.5 rounded-full ring-4 ring-white', EVENT_COLOR[a.event_type] ?? 'bg-blue-500')} aria-hidden />
                 <time className="text-sm text-muted-foreground" dateTime={a.occurred_at}>
                   {formatDateTime(a.occurred_at)}
                 </time>
-                <p className="text-sm font-medium text-foreground">{a.description}</p>
+                <p className="text-lg font-semibold leading-snug text-foreground">{a.description}</p>
                 {meta.length > 0 ? (
-                  <p className="mt-0.5 text-sm text-muted-foreground">
+                  <p className="mt-0.5 text-base text-text-secondary">
                     {meta.map(([k, v]) => `${META_LABELS[k]}: ${String(v)}`).join(' · ')}
                   </p>
                 ) : null}

@@ -56,7 +56,7 @@ test('notifications: bell, mark one read, mark all read', async ({ page, request
   await expect(page.getByRole('menuitem', { name: 'See all reminders' })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  const markAll = page.getByRole('main').getByRole('button', { name: 'Mark all read' });
+  const markAll = page.getByRole('main').getByRole('button', { name: 'Mark all as read' });
   if (await markAll.isEnabled()) {
     await markAll.click();
     await expect(page.getByRole('button', { name: 'Reminders, 0 unread' })).toBeVisible();

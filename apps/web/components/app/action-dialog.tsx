@@ -37,6 +37,21 @@ export const ACTION_DESCRIPTIONS: Record<CaseAction, string> = {
   restore_case: 'Restore this case to the status it had before it was archived/closed.',
 };
 
+/** Plain-question title + a submit button named after the action (MASTER.md §1.4). */
+export const ACTION_COPY: Record<CaseAction, { title: string; submit: string }> = {
+  mark_vakalatnama_received: { title: 'Mark Vakalatnama as received?', submit: 'Mark as received' },
+  mark_jawabdawa_prepared: { title: 'Mark Jawabdawa as prepared?', submit: 'Mark as prepared' },
+  mark_jawabdawa_sent: { title: 'Mark Jawabdawa as sent to the company?', submit: 'Mark as sent' },
+  mark_jawabdawa_received: { title: 'Mark signed Jawabdawa as received?', submit: 'Mark as received' },
+  send_for_registration: { title: 'Send this case for registration?', submit: 'Send for registration' },
+  mark_registration_received: { title: 'Mark registered case as received?', submit: 'Mark as received' },
+  transfer_to_allocated: { title: 'Move this case to My Allocated Cases?', submit: 'Move to My Allocated Cases' },
+  assign_to_other_advocate: { title: 'Was this case given to another advocate?', submit: 'Mark as given to another advocate' },
+  archive_case: { title: 'Archive this case?', submit: 'Archive case' },
+  close_case: { title: 'Close this case?', submit: 'Close case' },
+  restore_case: { title: 'Restore this case?', submit: 'Restore case' },
+};
+
 interface ActionDialogProps {
   caseId: string;
   caseLabel?: string;
@@ -140,16 +155,16 @@ function ActionForm({ caseId, caseLabel, action, onOpenChange, onDone }: ActionD
   return (
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
           <DialogHeader>
-            <DialogTitle>{label}?</DialogTitle>
+            <DialogTitle>{ACTION_COPY[action].title}</DialogTitle>
             <DialogDescription>
-              {caseLabel ? <span className="font-medium text-text-secondary">{caseLabel}. </span> : null}
               {ACTION_DESCRIPTIONS[action]}
+              {caseLabel ? <span className="mt-1 block font-medium text-text-secondary">{caseLabel}</span> : null}
             </DialogDescription>
           </DialogHeader>
           {needsConfirm ? (
             <div className="flex gap-2 rounded-lg border border-amber-300 bg-warning-soft p-4 text-base text-amber-900" role="note">
               <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden />
-              <span>Please confirm: this changes where the case appears. Click “Confirm” to proceed.</span>
+              <span>This changes where the case appears in your lists. Press “{ACTION_COPY[action].submit}” to go ahead.</span>
             </div>
           ) : null}
           {reasonOptions ? (
@@ -208,10 +223,11 @@ function ActionForm({ caseId, caseLabel, action, onOpenChange, onDone }: ActionD
             </Button>
             <Button
               type="submit"
+              data-testid="action-submit"
               disabled={mutation.isPending}
               variant={action === 'archive_case' || action === 'close_case' || action === 'assign_to_other_advocate' ? 'destructive' : 'default'}
             >
-              {mutation.isPending ? 'Saving…' : needsConfirm ? 'Confirm' : 'Save'}
+              {mutation.isPending ? 'Working…' : ACTION_COPY[action].submit}
             </Button>
           </DialogFooter>
         </form>

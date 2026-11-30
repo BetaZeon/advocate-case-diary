@@ -484,7 +484,7 @@ export function CaseDocuments({ caseId }: { caseId: string }) {
                     <TableCell>
                       <span className="flex items-center gap-2">
                         {d.mime_type.startsWith('image/') ? <ImageIcon className="size-4 text-muted-foreground" aria-hidden /> : <FileText className="size-4 text-muted-foreground" aria-hidden />}
-                        <span className="max-w-72 truncate font-medium">{d.file_name}</span>
+                        <span className="max-w-64 truncate font-semibold">{d.file_name}</span>
                       </span>
                     </TableCell>
                     <TableCell>
@@ -493,27 +493,26 @@ export function CaseDocuments({ caseId }: { caseId: string }) {
                     <TableCell className="whitespace-nowrap">{formatBytes(d.size_bytes)}</TableCell>
                     <TableCell className="whitespace-nowrap text-sm">{formatDateTime(d.uploaded_at)}</TableCell>
                     <TableCell>
-                      <div className="flex justify-end gap-1">
+                      <div className="flex flex-wrap justify-end gap-2">
                         {isPreviewable(d.mime_type) ? (
-                          <Button size="icon" variant="ghost" className="size-8" onClick={() => setPreview(d)} aria-label={`Preview ${d.file_name}`}>
-                            <Eye />
+                          <Button variant="outline" className="min-h-11 px-3" onClick={() => setPreview(d)} aria-label={`Preview ${d.file_name}`}>
+                            <Eye aria-hidden /> <span className="hidden sm:inline">Preview</span>
                           </Button>
                         ) : null}
-                        <Button size="icon" variant="ghost" className="size-8" onClick={() => void download(d)} aria-label={`Download ${d.file_name}`}>
-                          <Download />
+                        <Button variant="outline" className="min-h-11 px-3" onClick={() => void download(d)} aria-label={`Download ${d.file_name}`}>
+                          <Download aria-hidden /> <span className="hidden sm:inline">Download</span>
                         </Button>
-                        <Button size="icon" variant="ghost" className="size-8" onClick={() => setEditing(d)} aria-label={`Edit ${d.file_name}`}>
-                          <Pencil />
+                        <Button variant="ghost" className="min-h-11 px-3" onClick={() => setEditing(d)} aria-label={`Edit ${d.file_name}`}>
+                          <Pencil aria-hidden /> <span className="hidden sm:inline">Edit</span>
                         </Button>
                         <Button
-                          size="icon"
                           variant="ghost"
-                          className="size-8 text-red-700 hover:bg-red-50"
+                          className="min-h-11 px-3 text-red-700 hover:bg-red-50"
                           onClick={() => doDelete(d)}
                           disabled={del.isPending}
                           aria-label={`Delete ${d.file_name}`}
                         >
-                          <Trash2 />
+                          <Trash2 aria-hidden /> <span className="hidden sm:inline">Delete</span>
                         </Button>
                       </div>
                     </TableCell>

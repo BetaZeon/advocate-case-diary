@@ -29,7 +29,8 @@ export default function CasesScreen() {
       <SearchBar
         value={search}
         onChange={setSearch}
-        placeholder="Case no., title, claimant, claim no., vehicle…"
+        label="Search all cases"
+        placeholder="Name, case no., claim no., vehicle…"
         onFilterPress={() => setShowFilters(true)}
         filterCount={countFilters(filters)}
       />
@@ -37,9 +38,9 @@ export default function CasesScreen() {
         queue="all"
         params={params}
         emptyTitle={q || countFilters(filters) ? 'No matching cases' : 'No cases yet'}
-        emptyMessage={q || countFilters(filters) ? 'Try a different search or clear the filters.' : 'Tap "New case" to add one.'}
+        emptyMessage={q || countFilters(filters) ? 'Try a different search or clear the filters.' : 'Tap “Add new case” to add your first one.'}
       />
-      <Fab label="New case" onPress={() => router.push('/case/new')} />
+      <Fab label="Add new case" onPress={() => router.push('/case/new')} />
       <CaseFilterSheet
         visible={showFilters}
         onClose={() => setShowFilters(false)}

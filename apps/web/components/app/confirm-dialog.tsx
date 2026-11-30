@@ -8,7 +8,7 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
-  confirmLabel = 'Confirm',
+  confirmLabel,
   destructive,
   busy,
   onConfirm,
@@ -17,7 +17,8 @@ export function ConfirmDialog({
   onOpenChange: (o: boolean) => void;
   title: string;
   description?: ReactNode;
-  confirmLabel?: string;
+  /** Name the action ("Delete document"), never "Confirm". */
+  confirmLabel: string;
   destructive?: boolean;
   busy?: boolean;
   onConfirm: () => void;

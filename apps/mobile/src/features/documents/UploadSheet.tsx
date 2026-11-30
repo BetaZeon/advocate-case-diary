@@ -15,6 +15,8 @@ interface UploadSheetProps {
   files: PickedFile[] | null;
   caseId: string;
   defaultCategoryCode?: string;
+  /** Sheet title; defaults to "Choose category and save". */
+  title?: string;
   onClose: () => void;
   onSaved?: (count: number) => void;
 }
@@ -24,7 +26,7 @@ export function UploadSheet(props: UploadSheetProps) {
   return <UploadForm key={props.files.map((f) => f.uri).join('|')} {...props} files={props.files} />;
 }
 
-function UploadForm({ files, caseId, defaultCategoryCode = 'other_documents', onClose, onSaved }: UploadSheetProps & { files: PickedFile[] }) {
+function UploadForm({ files, caseId, defaultCategoryCode = 'other_documents', title, onClose, onSaved }: UploadSheetProps & { files: PickedFile[] }) {
   const categories = useCategories();
   const createCategory = useCreateCategory();
   const upload = useUploadDocument();
@@ -41,8 +43,8 @@ function UploadForm({ files, caseId, defaultCategoryCode = 'other_documents', on
   const categoryId = chosenCategory ?? defaultCategory?.id ?? null;
 
   const submit = async () => {
-    if (!categoryId) return setError('Select a category');
-    if (single && !name.trim()) return setError('Enter a file name');
+    if (!categoryId) return setError('Please choose a category.');
+    if (single && !name.trim()) return setError('Please type a name for the document.');
     setBusy(true);
     setError(null);
     const failed: string[] = [];
@@ -83,34 +85,39 @@ function UploadForm({ files, caseId, defaultCategoryCode = 'other_documents', on
     <BottomSheet
       visible
       onClose={onClose}
-      title={single ? 'Add document' : `Add ${files.length} documents`}
-      subtitle={totalSize > 0 ? `${formatBytes(totalSize)}${busy && !single ? ` · saving ${done + 1} of ${files.length}` : ''}` : undefined}
+      title={title ?? 'Choose category and save'}
+      subtitle={`${single ? '1 document' : `${files.length} documents`}${totalSize > 0 ? ` · ${formatBytes(totalSize)}` : ''}${busy && !single ? ` · saving ${done + 1} of ${files.length}` : ''}`}
       scroll
       footer={
-        <>
-          <Button title="Cancel" variant="secondary" onPress={onClose} style={{ flex: 1 }} disabled={busy} />
-          <Button title="Save" icon="checkmark" onPress={submit} loading={busy} style={{ flex: 1.6 }} />
-        </>
+        <View style={{ flex: 1, gap: spacing.md }}>
+          <Button title={single ? 'Save document' : `Save ${files.length} documents`} icon="checkmark" onPress={submit} loading={busy} fullWidth />
+          <Button title="Cancel" variant="secondary" onPress={onClose} disabled={busy} fullWidth />
+        </View>
       }
     >
       {single ? (
-        <TextField label="File name" value={name} onChangeText={setName} right={<Text style={{ color: colors.textMuted }}>.{fileExtension(single.name)}</Text>} />
+        <TextField label="Document name" value={name} onChangeText={setName} right={<Text style={{ color: colors.textMuted }}>.{fileExtension(single.name)}</Text>} />
       ) : (
         <View style={{ marginBottom: spacing.md }}>
           {files.map((f, i) => (
-            <Text key={f.uri} style={{ fontSize: font.sm, color: i < done ? colors.success : colors.text, paddingVertical: 2 }} numberOfLines={1}>
-              {i < done ? '✓' : '•'} {f.name}
+            <Text key={f.uri} style={{ fontSize: font.body, color: i < done ? colors.success : colors.text, paddingVertical: spacing.xs }} numberOfLines={2}>
+              {i < done ? '✓ Saved:' : '•'} {f.name}
             </Text>
           ))}
         </View>
       )}
       <SelectField label="Category" required value={categoryId} options={options} loading={categories.isPending} onChange={setCategoryId} searchable />
-      <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-end' }}>
-        <View style={{ flex: 1 }}>
-          <TextField label="Or create a category" value={newCat} onChangeText={setNewCat} placeholder="e.g. Postmortem Report" maxLength={100} />
-        </View>
-        <Button title="Add" compact variant="secondary" onPress={addCategory} loading={createCategory.isPending} disabled={newCat.trim().length < 2} style={{ marginBottom: spacing.md }} />
-      </View>
+      <TextField label="Category not in the list? Type a new one" value={newCat} onChangeText={setNewCat} placeholder="e.g. Postmortem Report" maxLength={100} />
+      <Button
+        title="Add this category"
+        icon="add"
+        compact
+        variant="secondary"
+        onPress={addCategory}
+        loading={createCategory.isPending}
+        disabled={newCat.trim().length < 2}
+        style={{ marginBottom: spacing.md }}
+      />
       <InlineError message={error ?? (createCategory.error ? errorMessage(createCategory.error) : null)} />
     </BottomSheet>
   );

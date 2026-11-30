@@ -1,16 +1,43 @@
 'use client';
-import { useState, type FormEvent } from 'react';
-import { FileDown, FileSpreadsheet, Play } from 'lucide-react';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { Eye, FileDown, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { REPORT_LABELS, REPORT_TYPES, formatDate, formatDateTime, type ReportType } from '@cms/shared';
 import { useCompanies, useExportReport, useReportData, type ReportParams } from '@cms/api';
 import { Button } from '@/components/ui/button';
 import { Input, NativeSelect } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { EmptyState, ErrorState, LoadingBlock, PageHeader } from '@/components/app/states';
 import { downloadBlob } from '@/lib/utils';
+
+/** One plain line per report, shown under the report picker. */
+const REPORT_HELP: Record<ReportType, string> = {
+  total_cases: 'Every case in the chosen period, with its company and current status.',
+  company_wise: 'How many cases each company has given you, active and closed.',
+  vakalatnama_pending: 'Cases still waiting for the signed Vakalatnama.',
+  jawabdawa_pending: 'Jawabdawa sent to the company and waiting for the signed copy.',
+  jawabdawa_to_send: 'Jawabdawa still to be prepared or sent to the company.',
+  registration_pending: 'Cases sent for registration or waiting for your decision.',
+  archived_cases: 'Cases that are closed, archived or given to another advocate.',
+  month_wise_allocation: 'How many cases you were given in each month.',
+  ageing: 'Overdue cases, with how many days each has been waiting.',
+};
+
+function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-4" aria-labelledby={`step-${n}`}>
+      <h2 id={`step-${n}`} className="flex items-center gap-3 text-xl font-bold text-foreground">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-base font-bold text-primary-foreground" aria-hidden>
+          {n}
+        </span>
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
 
 function cellValue(v: string | number | null, type: 'text' | 'date' | 'number') {
   if (v === null || v === '') return '—';
@@ -67,63 +94,74 @@ export default function ReportsPage() {
 
   return (
     <>
-      <PageHeader title="Reports" description="Preview a report on screen, then export it to Excel or PDF." />
-      <Card className="mb-5">
-        <CardContent className="p-4">
-          <form onSubmit={run} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" aria-label="Report options">
-            <div className="flex flex-col gap-1.5 lg:col-span-2">
-              <Label htmlFor="r-type">Report</Label>
-              <NativeSelect id="r-type" value={report} onChange={(e) => setReport(e.target.value as ReportType)}>
-                {REPORT_TYPES.map((r) => (
-                  <option key={r} value={r}>
-                    {REPORT_LABELS[r]}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="r-from">From</Label>
-              <Input id="r-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-invalid={!!rangeError} />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="r-to">To</Label>
-              <Input id="r-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-invalid={!!rangeError} />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="r-company">Company</Label>
-              <NativeSelect id="r-company" value={companyId} onChange={(e) => setCompanyId(e.target.value)}>
-                <option value="">All companies</option>
-                {companies.data?.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
-            {rangeError ? (
-              <p role="alert" className="text-sm text-destructive sm:col-span-2 lg:col-span-5">
-                {rangeError}
-              </p>
-            ) : null}
-            <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-5">
-              <Button type="submit">
-                <Play /> Preview
-              </Button>
-              <Button type="button" variant="outline" onClick={() => doExport('xlsx')} disabled={exporter.isPending}>
-                <FileSpreadsheet /> Export Excel
-              </Button>
-              <Button type="button" variant="outline" onClick={() => doExport('pdf')} disabled={exporter.isPending}>
-                <FileDown /> Export PDF
-              </Button>
-              {exporter.isPending ? <span className="self-center text-sm text-muted-foreground">Generating file…</span> : null}
-            </div>
+      <PageHeader title="Reports" description="Choose a report, narrow it down if you like, then download it as an Excel or PDF file." />
+      <Card className="mb-6">
+        <CardContent className="p-5 sm:p-6">
+          <form onSubmit={run} className="flex flex-col gap-8" aria-label="Report options">
+            <Step n={1} title="Choose a report">
+              <Field id="r-type" label="Report" hint={REPORT_HELP[report]} className="max-w-xl">
+                {(p) => (
+                  <NativeSelect {...p} value={report} onChange={(e) => setReport(e.target.value as ReportType)}>
+                    {REPORT_TYPES.map((r) => (
+                      <option key={r} value={r}>
+                        {REPORT_LABELS[r]}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                )}
+              </Field>
+            </Step>
+
+            <Step n={2} title="Narrow it down (optional)">
+              <div className="grid gap-5 sm:grid-cols-3">
+                <Field id="r-from" label="From date" error={rangeError ?? undefined} hint="Leave blank for all dates.">
+                  {(p) => <Input {...p} type="date" value={from} onChange={(e) => setFrom(e.target.value)} />}
+                </Field>
+                <Field id="r-to" label="To date">
+                  {(p) => <Input {...p} type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-invalid={!!rangeError} />}
+                </Field>
+                <Field id="r-company" label="Company">
+                  {(p) => (
+                    <NativeSelect {...p} value={companyId} onChange={(e) => setCompanyId(e.target.value)}>
+                      <option value="">All companies</option>
+                      {companies.data?.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  )}
+                </Field>
+              </div>
+            </Step>
+
+            <Step n={3} title="Download or look at it">
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                <Button type="button" size="lg" onClick={() => doExport('xlsx')} disabled={exporter.isPending}>
+                  <FileSpreadsheet /> Download Excel
+                </Button>
+                <Button type="button" size="lg" onClick={() => doExport('pdf')} disabled={exporter.isPending}>
+                  <FileDown /> Download PDF
+                </Button>
+                <Button type="submit" size="lg" variant="outline">
+                  <Eye /> Preview
+                </Button>
+              </div>
+              {exporter.isPending ? (
+                <p role="status" className="flex items-center gap-2 text-base text-text-secondary">
+                  <Loader2 className="size-5 animate-spin" aria-hidden /> Your phone is making the file. This can take up to a minute…
+                </p>
+              ) : (
+                <p className="text-base text-text-secondary">Excel files open in Microsoft Excel. PDF files are ready to print. Preview shows the report on this page.</p>
+              )}
+            </Step>
           </form>
         </CardContent>
       </Card>
 
       <Card className="overflow-hidden">
         {!params ? (
-          <EmptyState title="Choose a report and click Preview" />
+          <EmptyState title="No preview yet" description="Choose a report above and click Preview to see it here." />
         ) : data.isLoading ? (
           <LoadingBlock rows={8} />
         ) : data.isError ? (

@@ -26,7 +26,7 @@ export default function CompaniesPage() {
     <>
       <PageHeader
         title="Companies"
-        description="Insurance companies that assign cases to you."
+        description="The insurance companies that give you cases. Click a company to see its details and cases."
         actions={
           <Button onClick={() => setCreating(true)}>
             <Plus /> Add company
@@ -34,19 +34,19 @@ export default function CompaniesPage() {
         }
       />
       <Card className="overflow-hidden">
-        <div className="flex flex-col gap-2 border-b p-3 sm:flex-row">
+        <div className="flex flex-col gap-3 border-b p-5 sm:flex-row">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search by name, contact person or email"
               aria-label="Search companies"
-              className="pl-8"
+              className="pl-11"
             />
           </div>
-          <NativeSelect value={status} onChange={(e) => setStatus(e.target.value as '' | CompanyStatus)} aria-label="Status filter" className="sm:w-44">
+          <NativeSelect value={status} onChange={(e) => setStatus(e.target.value as '' | CompanyStatus)} aria-label="Status filter" className="sm:w-52">
             <option value="">All statuses</option>
             <option value="active">Active</option>
             <option value="inactive">Inactive</option>
@@ -59,9 +59,10 @@ export default function CompaniesPage() {
         ) : (q.data ?? []).length === 0 ? (
           <EmptyState
             title={search || status ? 'No companies match' : 'No companies yet'}
+            description={search || status ? 'Try a different name, or show all statuses.' : 'Add the first insurance company that gives you cases.'}
             action={
               !search && !status ? (
-                <Button size="sm" onClick={() => setCreating(true)}>
+                <Button onClick={() => setCreating(true)}>
                   <Plus /> Add company
                 </Button>
               ) : undefined
@@ -87,12 +88,12 @@ export default function CompaniesPage() {
                 return (
                   <TableRow key={c.id} data-company-name={c.name}>
                     <TableCell>
-                      <Link href={companyHref(c.id)} className="font-medium text-foreground hover:text-primary hover:underline">
+                      <Link href={companyHref(c.id)} className="text-lg font-semibold text-foreground hover:text-primary hover:underline">
                         {c.name}
                       </Link>
                       {c.email ? <span className="block text-sm text-muted-foreground">{c.email}</span> : null}
                     </TableCell>
-                    <TableCell className="text-sm">
+                    <TableCell>
                       {c.contact_person ?? '—'}
                       {c.contact_number ? <span className="block text-sm text-muted-foreground">{c.contact_number}</span> : null}
                     </TableCell>
@@ -101,8 +102,8 @@ export default function CompaniesPage() {
                         {c.status === 'active' ? 'Active' : 'Inactive'}
                       </Badge>
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{n?.active ?? 0}</TableCell>
-                    <TableCell className="text-right tabular-nums">{n?.total ?? 0}</TableCell>
+                    <TableCell className="text-right text-lg font-semibold tabular-nums">{n?.active ?? 0}</TableCell>
+                    <TableCell className="text-right text-lg tabular-nums">{n?.total ?? 0}</TableCell>
                     <TableCell className="text-right">
                       <CompanyActions company={c} />
                     </TableCell>

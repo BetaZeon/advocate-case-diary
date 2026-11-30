@@ -6,7 +6,7 @@ import { DEFAULT_REMINDER_THRESHOLDS, settingsSchema, type AppSettings, type Pro
 import { BackupWarningCard } from '@/components/BackupWarningCard';
 import { SwitchRow, TextField } from '@/components/fields';
 import { Screen } from '@/components/Screen';
-import { Button, Card, Divider, ErrorState, InlineError, ListRow, LoadingView, SectionTitle } from '@/components/ui';
+import { Button, Card, Divider, ErrorState, InlineError, ListRow, LoadingView, Notice, SectionTitle } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { useLock } from '@/lock/LockProvider';
 import { colors, font, spacing } from '@/theme';
@@ -57,8 +57,8 @@ function ProfileForm({ initial }: { initial: Profile }) {
         <TextField label="Email" value={v.email} onChangeText={set('email')} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} maxLength={200} />
         <TextField label="Mobile number" value={v.phone} onChangeText={set('phone')} keyboardType="phone-pad" maxLength={25} hint="10-digit numbers are saved as +91." />
         <InlineError message={update.error ? errorMessage(update.error) : null} />
-        {saved ? <Text style={styles.saved}>Profile saved.</Text> : null}
-        <Button title="Save profile" icon="person-outline" variant="secondary" onPress={save} loading={update.isPending} disabled={!dirty} style={{ marginTop: spacing.sm }} />
+        {saved ? <Notice tone="success" title="Your profile is saved." style={{ marginTop: spacing.sm }} /> : null}
+        <Button title="Save profile" icon="person-outline" variant="secondary" fullWidth onPress={save} loading={update.isPending} disabled={!dirty} style={{ marginTop: spacing.sm }} />
       </Card>
     </>
   );
@@ -110,7 +110,7 @@ function SettingsForm({ initial }: { initial: AppSettings }) {
     const r = settingsSchema.safeParse(values);
     if (!r.success) {
       const e: Partial<Record<Key, string>> = {};
-      for (const i of r.error.issues) e[i.path[0] as Key] ??= 'Enter a whole number from 1 to 365';
+      for (const i of r.error.issues) e[i.path[0] as Key] ??= 'Type a number of days from 1 to 365.';
       return setErrors(e);
     }
     setErrors({});
@@ -123,7 +123,7 @@ function SettingsForm({ initial }: { initial: AppSettings }) {
         <BackupWarningCard />
         <ProfileSection />
         <SecuritySection />
-        <SectionTitle title="Reminders" subtitle="When a case counts as overdue" />
+        <SectionTitle title="Reminders" subtitle="How many days before a case is marked overdue" />
         <Card>
           {FIELDS.map((f) => (
             <TextField
@@ -138,9 +138,9 @@ function SettingsForm({ initial }: { initial: AppSettings }) {
             />
           ))}
         </Card>
-        <Text style={styles.note}>Overdue items appear on the dashboard and the daily overdue notifications use these values.</Text>
+        <Text style={styles.note}>Overdue cases are shown on the Home screen, and the daily reminders use these numbers.</Text>
         <InlineError message={update.error ? errorMessage(update.error) : null} />
-        {saved ? <Text style={styles.saved}>Settings saved.</Text> : null}
+        {saved ? <Notice tone="success" title="Reminder settings are saved." style={{ marginTop: spacing.sm }} /> : null}
         <Button title="Save reminder settings" icon="checkmark" fullWidth onPress={save} loading={update.isPending} style={{ marginTop: spacing.md }} />
       </ScrollView>
     </Screen>
@@ -149,5 +149,4 @@ function SettingsForm({ initial }: { initial: AppSettings }) {
 
 const styles = StyleSheet.create({
   note: { color: colors.textMuted, fontSize: font.caption, marginVertical: spacing.md },
-  saved: { color: colors.success, fontSize: font.body, fontWeight: '600', marginTop: spacing.sm },
 });

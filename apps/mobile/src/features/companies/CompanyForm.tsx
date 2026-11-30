@@ -5,7 +5,7 @@ import { KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 import { useCreateCompany, useUpdateCompany } from '@cms/api';
 import { companyInputSchema, type Company, type CompanyInput } from '@cms/shared';
 import { TextField } from '@/components/fields';
-import { Button, Card, InlineError } from '@/components/ui';
+import { Button, Card, InlineError, SectionTitle } from '@/components/ui';
 import { errorMessage, fieldErrorMap } from '@/lib/errors';
 import { spacing } from '@/theme';
 
@@ -20,7 +20,7 @@ const resolver: Resolver<Values> = async (values) => {
   const errors: Record<string, { type: string; message: string }> = {};
   for (const i of r.error.issues) {
     const k = String(i.path[0] ?? '_');
-    if (!errors[k]) errors[k] = { type: i.code, message: k === 'email' ? 'Enter a valid email' : i.message };
+    if (!errors[k]) errors[k] = { type: i.code, message: k === 'email' ? 'Enter a full email address, like name@example.com.' : k === 'name' ? 'Type the company name.' : i.message };
   }
   return { values: {}, errors };
 };
@@ -61,18 +61,32 @@ export function CompanyForm({ company }: { company?: Company }) {
   const err = create.error ?? update.error;
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl * 2, gap: spacing.md }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl * 2, gap: spacing.sm }} keyboardShouldPersistTaps="handled">
+        <SectionTitle title="Company" subtitle="Only the name is needed. You can add the rest later." />
         <Card>
           {field('name', 'Company name', { required: true, placeholder: 'e.g. ICICI Lombard General Insurance' })}
-          {field('contact_person', 'Contact person')}
-          {field('contact_number', 'Contact number', { keyboardType: 'phone-pad' })}
-          {field('email', 'Email', { keyboardType: 'email-address', autoCapitalize: 'none' })}
-          {field('address', 'Address', { multiline: true })}
-          {field('office_address', 'Office address', { multiline: true })}
-          {field('remarks', 'Remarks', { multiline: true })}
+        </Card>
+        <SectionTitle title="Contact" />
+        <Card>
+          {field('contact_person', 'Contact person (optional)')}
+          {field('contact_number', 'Phone number (optional)', { keyboardType: 'phone-pad' })}
+          {field('email', 'Email (optional)', { keyboardType: 'email-address', autoCapitalize: 'none' })}
+        </Card>
+        <SectionTitle title="Address and notes" />
+        <Card>
+          {field('address', 'Address (optional)', { multiline: true })}
+          {field('office_address', 'Office address (optional)', { multiline: true })}
+          {field('remarks', 'Notes (optional)', { multiline: true })}
         </Card>
         <InlineError message={err ? errorMessage(err) : null} />
-        <Button title={company ? 'Save changes' : 'Add company'} icon="checkmark" onPress={submit} loading={create.isPending || update.isPending} />
+        <Button
+          title={company ? 'Save changes' : 'Add company'}
+          icon={company ? 'checkmark' : 'add-circle-outline'}
+          fullWidth
+          onPress={submit}
+          loading={create.isPending || update.isPending}
+          style={{ marginTop: spacing.lg }}
+        />
       </ScrollView>
     </KeyboardAvoidingView>
   );

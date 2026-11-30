@@ -9,8 +9,8 @@ test('report preview renders on screen', async ({ page }) => {
 });
 
 for (const [button, ext, magic] of [
-  ['Export Excel', 'xlsx', 'PK'],
-  ['Export PDF', 'pdf', '%PDF'],
+  ['Download Excel', 'xlsx', 'PK'],
+  ['Download PDF', 'pdf', '%PDF'],
 ] as const) {
   test(`report export downloads a ${ext} file from the phone`, async ({ page }) => {
     await page.goto('/reports/');

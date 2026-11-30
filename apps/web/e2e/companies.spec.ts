@@ -38,7 +38,7 @@ test('deleting a company with cases is blocked with a friendly message', async (
 
   // company detail lists its cases
   await row.getByRole('link', { name }).click();
-  await expect(page.getByRole('heading', { name: 'Cases of this company' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cases from this company' })).toBeVisible();
   await expect(page.locator('tbody tr')).toHaveCount(1);
 });
 

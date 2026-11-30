@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, font, radius, spacing } from '@/theme';
 
 export interface Segment<K extends string> {
@@ -10,7 +10,7 @@ export interface Segment<K extends string> {
 
 function SegmentedControlInner<K extends string>({ segments, value, onChange }: { segments: Segment<K>[]; value: K; onChange: (k: K) => void }) {
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.scroll} contentContainerStyle={styles.row} accessibilityRole="tablist">
+    <View style={styles.row} accessibilityRole="tablist">
       {segments.map((s) => {
         const active = s.key === value;
         return (
@@ -21,7 +21,9 @@ function SegmentedControlInner<K extends string>({ segments, value, onChange }: 
             onPress={() => onChange(s.key)}
             style={[styles.seg, active && styles.segActive]}
           >
-            <Text style={[styles.text, active && styles.textActive]}>{s.label}</Text>
+            <Text style={[styles.text, active && styles.textActive]} numberOfLines={2}>
+              {s.label}
+            </Text>
             {s.count !== undefined ? (
               <View style={[styles.count, active && styles.countActive]}>
                 <Text style={[styles.countText, active && { color: colors.primary }]}>{s.count}</Text>
@@ -30,30 +32,33 @@ function SegmentedControlInner<K extends string>({ segments, value, onChange }: 
           </Pressable>
         );
       })}
-    </ScrollView>
+    </View>
   );
 }
 
 export const SegmentedControl = memo(SegmentedControlInner) as typeof SegmentedControlInner;
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 0, flexShrink: 0 },
-  row: { alignItems: 'center', paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, gap: spacing.sm },
+  // All options stay visible (no sideways scrolling); they share the width and wrap to a new line at large text sizes.
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'stretch', marginHorizontal: spacing.lg, marginVertical: spacing.sm, gap: spacing.sm },
   seg: {
+    flexGrow: 1,
     minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radius.pill,
-    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.button,
+    borderWidth: 1.5,
     borderColor: colors.borderStrong,
     backgroundColor: colors.surface,
   },
   segActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  text: { fontSize: font.body, fontWeight: '600', color: colors.text },
+  text: { fontSize: font.body, fontWeight: '600', color: colors.text, textAlign: 'center', flexShrink: 1 },
   textActive: { color: colors.onPrimary },
   count: { minWidth: 22, paddingHorizontal: 6, minHeight: 24, borderRadius: 12, backgroundColor: colors.neutralBg, alignItems: 'center', justifyContent: 'center' },
   countActive: { backgroundColor: colors.surface },
-  countText: { fontSize: 13, fontWeight: '700', color: colors.textMuted },
+  countText: { fontSize: font.caption, fontWeight: '700', color: colors.textMuted },
 });

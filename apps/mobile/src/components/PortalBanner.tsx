@@ -11,17 +11,17 @@ export function PortalBanner() {
   if (!s.running || path === '/web-portal') return null;
   const ip = s.addresses[0]?.ip;
   return (
-    <Pressable onPress={() => router.push('/web-portal')} style={styles.bar} accessibilityRole="button" accessibilityLabel="Web portal running. Open web portal settings">
-      <Ionicons name="wifi" size={16} color={colors.success} />
+    <Pressable onPress={() => router.push('/web-portal')} style={styles.bar} accessibilityRole="button" accessibilityLabel="The web portal is on. Open the web portal screen">
+      <Ionicons name="wifi" size={20} color={colors.success} />
       <Text style={styles.text} numberOfLines={1}>
-        Web portal on{ip && s.port ? ` · http://${ip}:${s.port}` : ''}
+        Web portal is on{ip && s.port ? ` · http://${ip}:${s.port}` : ''}
       </Text>
-      <Ionicons name="chevron-forward" size={16} color={colors.success} />
+      <Ionicons name="chevron-forward" size={20} color={colors.success} />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  bar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: 6, backgroundColor: colors.successBg },
-  text: { flex: 1, color: colors.success, fontSize: font.sm, fontWeight: '600' },
+  bar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, minHeight: 44, backgroundColor: colors.successSoft, borderBottomWidth: 1, borderBottomColor: colors.border },
+  text: { flex: 1, color: colors.success, fontSize: font.caption, fontWeight: '600' },
 });
